@@ -51,6 +51,9 @@ GAME OPTIONS MENU
 #define ID_DRAWTEAMOVERLAY		136
 #define ID_ALLOWDOWNLOAD			137
 #define ID_BACK					138
+#define ID_FOV					139
+#define ID_WEAPONFOV			140
+#define ID_HUDSCALE				141
 
 #define	NUM_CROSSHAIRS			10
 
@@ -73,6 +76,9 @@ typedef struct {
 	menuradiobutton_s	forcemodel;
 	menulist_s			drawteamoverlay;
 	menuradiobutton_s	allowdownload;
+	menulist_s			fov;
+	menulist_s			weaponfov;
+	menulist_s			hudscale;
 	menubitmap_s		back;
 
 	qhandle_t			crosshairShader[NUM_CROSSHAIRS];
@@ -89,6 +95,24 @@ static const char *teamoverlay_names[] =
 	NULL
 };
 
+static const char *fov_names[] =
+{
+	"90", "100", "110", "120", "130", NULL
+};
+static const int fov_values[] = { 90, 100, 110, 120, 130 };
+
+static const char *weaponfov_names[] =
+{
+	"Stock", "Auto", "90", "100", "110", NULL
+};
+static const int weaponfov_values[] = { 0, -1, 90, 100, 110 };
+
+static const char *hudscale_names[] =
+{
+	"Stock", "0.5", "0.75", "1", "1.5", "2", NULL
+};
+static const float hudscale_values[] = { 0.0f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f };
+
 static void Preferences_SetMenuItems( void ) {
 	s_preferences.crosshair.curvalue		= (int)trap_Cvar_VariableValue( "cg_drawCrosshair" ) % NUM_CROSSHAIRS;
 	s_preferences.simpleitems.curvalue		= trap_Cvar_VariableValue( "cg_simpleItems" ) != 0;
@@ -101,6 +125,40 @@ static void Preferences_SetMenuItems( void ) {
 	s_preferences.forcemodel.curvalue		= trap_Cvar_VariableValue( "cg_forcemodel" ) != 0;
 	s_preferences.drawteamoverlay.curvalue	= Com_Clamp( 0, 3, trap_Cvar_VariableValue( "cg_drawTeamOverlay" ) );
 	s_preferences.allowdownload.curvalue	= trap_Cvar_VariableValue( "cl_allowDownload" ) != 0;
+	{
+		int i, best;
+		float cur, bestDiff;
+
+		cur = trap_Cvar_VariableValue( "cg_fov" );
+		best = 0; bestDiff = 1e9f;
+		for ( i = 0; i < 5; i++ ) {
+			float d = cur - (float)fov_values[i];
+
+			if ( d < 0 ) d = -d;
+			if ( d < bestDiff ) { bestDiff = d; best = i; }
+		}
+		s_preferences.fov.curvalue = best;
+
+		cur = trap_Cvar_VariableValue( "new_weapon_fov" );
+		best = 0; bestDiff = 1e9f;
+		for ( i = 0; i < 5; i++ ) {
+			float d = cur - (float)weaponfov_values[i];
+
+			if ( d < 0 ) d = -d;
+			if ( d < bestDiff ) { bestDiff = d; best = i; }
+		}
+		s_preferences.weaponfov.curvalue = best;
+
+		cur = trap_Cvar_VariableValue( "new_hud_scale" );
+		best = 0; bestDiff = 1e9f;
+		for ( i = 0; i < 6; i++ ) {
+			float d = cur - hudscale_values[i];
+
+			if ( d < 0 ) d = -d;
+			if ( d < bestDiff ) { bestDiff = d; best = i; }
+		}
+		s_preferences.hudscale.curvalue = best;
+	}
 }
 
 
@@ -156,6 +214,18 @@ static void Preferences_Event( void* ptr, int notification ) {
 	case ID_ALLOWDOWNLOAD:
 		trap_Cvar_SetValue( "cl_allowDownload", s_preferences.allowdownload.curvalue );
 		trap_Cvar_SetValue( "sv_allowDownload", s_preferences.allowdownload.curvalue );
+		break;
+
+	case ID_FOV:
+		trap_Cvar_SetValue( "cg_fov", fov_values[ s_preferences.fov.curvalue ] );
+		break;
+
+	case ID_WEAPONFOV:
+		trap_Cvar_SetValue( "new_weapon_fov", weaponfov_values[ s_preferences.weaponfov.curvalue ] );
+		break;
+
+	case ID_HUDSCALE:
+		trap_Cvar_SetValue( "new_hud_scale", hudscale_values[ s_preferences.hudscale.curvalue ] );
 		break;
 
 	case ID_BACK:
@@ -308,6 +378,7 @@ static void Preferences_MenuInit( void ) {
 	s_preferences.identifytarget.generic.y	      = y;
 
 	y += BIGCHAR_HEIGHT+2;
+	/* deprecated (Vulkan-only build): High Quality Sky item disabled
 	s_preferences.highqualitysky.generic.type     = MTYPE_RADIOBUTTON;
 	s_preferences.highqualitysky.generic.name	  = "High Quality Sky:";
 	s_preferences.highqualitysky.generic.flags	  = QMF_PULSEIFFOCUS|QMF_SMALLFONT;
@@ -315,8 +386,18 @@ static void Preferences_MenuInit( void ) {
 	s_preferences.highqualitysky.generic.id       = ID_HIGHQUALITYSKY;
 	s_preferences.highqualitysky.generic.x	      = PREFERENCES_X_POS;
 	s_preferences.highqualitysky.generic.y	      = y;
+	*/
+	s_preferences.fov.generic.type     = MTYPE_SPINCONTROL;
+	s_preferences.fov.generic.name	   = "Field of View:";
+	s_preferences.fov.generic.flags	   = QMF_PULSEIFFOCUS|QMF_SMALLFONT;
+	s_preferences.fov.generic.callback = Preferences_Event;
+	s_preferences.fov.generic.id       = ID_FOV;
+	s_preferences.fov.generic.x	       = PREFERENCES_X_POS;
+	s_preferences.fov.generic.y	       = y;
+	s_preferences.fov.itemnames		   = fov_names;
 
 	y += BIGCHAR_HEIGHT+2;
+	/* deprecated (Vulkan-only build): Sync Every Frame item disabled
 	s_preferences.synceveryframe.generic.type     = MTYPE_RADIOBUTTON;
 	s_preferences.synceveryframe.generic.name	  = "Sync Every Frame:";
 	s_preferences.synceveryframe.generic.flags	  = QMF_PULSEIFFOCUS|QMF_SMALLFONT;
@@ -324,6 +405,15 @@ static void Preferences_MenuInit( void ) {
 	s_preferences.synceveryframe.generic.id       = ID_SYNCEVERYFRAME;
 	s_preferences.synceveryframe.generic.x	      = PREFERENCES_X_POS;
 	s_preferences.synceveryframe.generic.y	      = y;
+	*/
+	s_preferences.weaponfov.generic.type     = MTYPE_SPINCONTROL;
+	s_preferences.weaponfov.generic.name	   = "Weapon FOV:";
+	s_preferences.weaponfov.generic.flags	   = QMF_PULSEIFFOCUS|QMF_SMALLFONT;
+	s_preferences.weaponfov.generic.callback = Preferences_Event;
+	s_preferences.weaponfov.generic.id       = ID_WEAPONFOV;
+	s_preferences.weaponfov.generic.x	       = PREFERENCES_X_POS;
+	s_preferences.weaponfov.generic.y	       = y;
+	s_preferences.weaponfov.itemnames		   = weaponfov_names;
 
 	y += BIGCHAR_HEIGHT+2;
 	s_preferences.forcemodel.generic.type     = MTYPE_RADIOBUTTON;
@@ -353,6 +443,16 @@ static void Preferences_MenuInit( void ) {
 	s_preferences.allowdownload.generic.x	       = PREFERENCES_X_POS;
 	s_preferences.allowdownload.generic.y	       = y;
 
+	y += BIGCHAR_HEIGHT+2;
+	s_preferences.hudscale.generic.type     = MTYPE_SPINCONTROL;
+	s_preferences.hudscale.generic.name	   = "HUD Scale:";
+	s_preferences.hudscale.generic.flags	   = QMF_PULSEIFFOCUS|QMF_SMALLFONT;
+	s_preferences.hudscale.generic.callback = Preferences_Event;
+	s_preferences.hudscale.generic.id       = ID_HUDSCALE;
+	s_preferences.hudscale.generic.x	       = PREFERENCES_X_POS;
+	s_preferences.hudscale.generic.y	       = y;
+	s_preferences.hudscale.itemnames		   = hudscale_names;
+
 	s_preferences.back.generic.type	    = MTYPE_BITMAP;
 	s_preferences.back.generic.name     = ART_BACK0;
 	s_preferences.back.generic.flags    = QMF_LEFT_JUSTIFY|QMF_PULSEIFFOCUS;
@@ -374,11 +474,14 @@ static void Preferences_MenuInit( void ) {
 	Menu_AddItem( &s_preferences.menu, &s_preferences.brass );
 	Menu_AddItem( &s_preferences.menu, &s_preferences.dynamiclights );
 	Menu_AddItem( &s_preferences.menu, &s_preferences.identifytarget );
-	Menu_AddItem( &s_preferences.menu, &s_preferences.highqualitysky );
-	Menu_AddItem( &s_preferences.menu, &s_preferences.synceveryframe );
+	Menu_AddItem( &s_preferences.menu, &s_preferences.fov );
+	Menu_AddItem( &s_preferences.menu, &s_preferences.weaponfov );
+	/* deprecated (Vulkan-only): Menu_AddItem( &s_preferences.menu, &s_preferences.highqualitysky ); */
+	/* deprecated (Vulkan-only): Menu_AddItem( &s_preferences.menu, &s_preferences.synceveryframe ); */
 	Menu_AddItem( &s_preferences.menu, &s_preferences.forcemodel );
 	Menu_AddItem( &s_preferences.menu, &s_preferences.drawteamoverlay );
 	Menu_AddItem( &s_preferences.menu, &s_preferences.allowdownload );
+	Menu_AddItem( &s_preferences.menu, &s_preferences.hudscale );
 
 	Menu_AddItem( &s_preferences.menu, &s_preferences.back );
 

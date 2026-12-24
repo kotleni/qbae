@@ -273,6 +273,8 @@ typedef struct {
 	menulist_s  	colordepth;
 	menulist_s  	geometry;
 	menulist_s  	filter;
+	menulist_s  	aniso;
+	menulist_s  	uiscale;
 	menutext_s		driverinfo;
 
 	menubitmap_s	apply;
@@ -291,6 +293,8 @@ typedef struct
 	int filter;
 	int driver;
 	qboolean extensions;
+	int aniso;
+	float uiscale;
 } InitialVideoOptions_s;
 
 static InitialVideoOptions_s	s_ivo;
@@ -319,6 +323,28 @@ static InitialVideoOptions_s s_ivo_templates[] =
 };
 
 #define NUM_IVO_TEMPLATES ( ARRAY_LEN( s_ivo_templates ) )
+
+static const char *aniso_names[] =
+{
+	"Off",
+	"2x",
+	"4x",
+	"8x",
+	"16x",
+	NULL
+};
+static const int aniso_values[] = { 0, 2, 4, 8, 16 };
+
+static const char *uiscale_names[] =
+{
+	"0.5",
+	"0.75",
+	"1",
+	"1.5",
+	"2",
+	NULL
+};
+static const float uiscale_values[] = { 0.5f, 0.75f, 1.0f, 1.5f, 2.0f };
 
 static const char *builtinResolutions[ ] =
 {
@@ -479,6 +505,8 @@ static void GraphicsOptions_GetInitialVideo( void )
 	s_ivo.geometry    = s_graphicsoptions.geometry.curvalue;
 	s_ivo.filter      = s_graphicsoptions.filter.curvalue;
 	s_ivo.texturebits = s_graphicsoptions.texturebits.curvalue;
+	s_ivo.aniso       = s_graphicsoptions.aniso.curvalue;
+	s_ivo.uiscale     = uiscale_values[ s_graphicsoptions.uiscale.curvalue ];
 }
 
 /*
@@ -640,6 +668,14 @@ static void GraphicsOptions_UpdateMenuItems( void )
 	{
 		s_graphicsoptions.apply.generic.flags &= ~(QMF_HIDDEN|QMF_INACTIVE);
 	}
+	if ( s_ivo.aniso != s_graphicsoptions.aniso.curvalue )
+	{
+		s_graphicsoptions.apply.generic.flags &= ~(QMF_HIDDEN|QMF_INACTIVE);
+	}
+	if ( s_ivo.uiscale != uiscale_values[ s_graphicsoptions.uiscale.curvalue ] )
+	{
+		s_graphicsoptions.apply.generic.flags &= ~(QMF_HIDDEN|QMF_INACTIVE);
+	}
 
 	GraphicsOptions_CheckConfig();
 }	
@@ -739,6 +775,10 @@ static void GraphicsOptions_ApplyChanges( void *unused, int notification )
 	{
 		trap_Cvar_Set( "r_textureMode", "GL_LINEAR_MIPMAP_NEAREST" );
 	}
+
+	trap_Cvar_SetValue( "r_ext_texture_filter_anisotropic", aniso_values[ s_graphicsoptions.aniso.curvalue ] ? 1 : 0 );
+	trap_Cvar_SetValue( "r_ext_max_anisotropy", aniso_values[ s_graphicsoptions.aniso.curvalue ] ? aniso_values[ s_graphicsoptions.aniso.curvalue ] : 1 );
+	trap_Cvar_SetValue( "new_ui_scale", uiscale_values[ s_graphicsoptions.uiscale.curvalue ] );
 
 	trap_Cmd_ExecuteText( EXEC_APPEND, "vid_restart\n" );
 }
@@ -917,6 +957,38 @@ static void GraphicsOptions_SetMenuItems( void )
 	else
 	{
 		s_graphicsoptions.filter.curvalue = 1;
+	}
+
+	{
+		int anisoLevel = (int)trap_Cvar_VariableValue( "r_ext_max_anisotropy" );
+
+		if ( !trap_Cvar_VariableValue( "r_ext_texture_filter_anisotropic" ) ) {
+			s_graphicsoptions.aniso.curvalue = 0;
+		} else if ( anisoLevel <= 2 ) {
+			s_graphicsoptions.aniso.curvalue = 1;
+		} else if ( anisoLevel <= 4 ) {
+			s_graphicsoptions.aniso.curvalue = 2;
+		} else if ( anisoLevel <= 8 ) {
+			s_graphicsoptions.aniso.curvalue = 3;
+		} else {
+			s_graphicsoptions.aniso.curvalue = 4;
+		}
+	}
+	{
+		float uiScale = trap_Cvar_VariableValue( "new_ui_scale" );
+		int i, best = 2;
+		float bestDiff = 1e9f;
+
+		if ( uiScale <= 0 ) {
+			uiScale = 1.0f;
+		}
+		for ( i = 0; i < 5; i++ ) {
+			float d = uiScale - uiscale_values[i];
+
+			if ( d < 0 ) d = -d;
+			if ( d < bestDiff ) { bestDiff = d; best = i; }
+		}
+		s_graphicsoptions.uiscale.curvalue = best;
 	}
 
 	if ( trap_Cvar_VariableValue( "r_lodBias" ) > 0 )
@@ -1115,6 +1187,7 @@ void GraphicsOptions_MenuInit( void )
 	s_graphicsoptions.list.itemnames        = s_graphics_options_names;
 	y += 2 * ( BIGCHAR_HEIGHT + 2 );
 
+	/* deprecated (Vulkan-only build): GL Driver item disabled
 	s_graphicsoptions.driver.generic.type  = MTYPE_SPINCONTROL;
 	s_graphicsoptions.driver.generic.name  = "GL Driver:";
 	s_graphicsoptions.driver.generic.flags = QMF_PULSEIFFOCUS|QMF_SMALLFONT;
@@ -1123,7 +1196,9 @@ void GraphicsOptions_MenuInit( void )
 	s_graphicsoptions.driver.itemnames     = s_driver_names;
 	s_graphicsoptions.driver.curvalue      = (uis.glconfig.driverType == GLDRV_VOODOO);
 	y += BIGCHAR_HEIGHT+2;
+	*/
 
+	/* deprecated (Vulkan-only build): GL Extensions item disabled
 	// references/modifies "r_allowExtensions"
 	s_graphicsoptions.allow_extensions.generic.type     = MTYPE_SPINCONTROL;
 	s_graphicsoptions.allow_extensions.generic.name	    = "GL Extensions:";
@@ -1132,6 +1207,7 @@ void GraphicsOptions_MenuInit( void )
 	s_graphicsoptions.allow_extensions.generic.y	    = y;
 	s_graphicsoptions.allow_extensions.itemnames        = enabled_names;
 	y += BIGCHAR_HEIGHT+2;
+	*/
 
 	s_graphicsoptions.ratio.generic.type     = MTYPE_SPINCONTROL;
 	s_graphicsoptions.ratio.generic.name     = "Aspect Ratio:";
@@ -1154,6 +1230,7 @@ void GraphicsOptions_MenuInit( void )
 	s_graphicsoptions.mode.generic.id       = ID_MODE;
 	y += BIGCHAR_HEIGHT+2;
 
+	/* deprecated (Vulkan-only build): Color Depth item disabled
 	// references "r_colorbits"
 	s_graphicsoptions.colordepth.generic.type     = MTYPE_SPINCONTROL;
 	s_graphicsoptions.colordepth.generic.name     = "Color Depth:";
@@ -1162,6 +1239,7 @@ void GraphicsOptions_MenuInit( void )
 	s_graphicsoptions.colordepth.generic.y        = y;
 	s_graphicsoptions.colordepth.itemnames        = colordepth_names;
 	y += BIGCHAR_HEIGHT+2;
+	*/
 
 	// references/modifies "r_fullscreen"
 	s_graphicsoptions.fs.generic.type     = MTYPE_SPINCONTROL;
@@ -1201,6 +1279,7 @@ void GraphicsOptions_MenuInit( void )
 	s_graphicsoptions.tq.generic.callback = GraphicsOptions_TQEvent;
 	y += BIGCHAR_HEIGHT+2;
 
+	/* deprecated (Vulkan-only build): Texture Quality item disabled
 	// references/modifies "r_textureBits"
 	s_graphicsoptions.texturebits.generic.type  = MTYPE_SPINCONTROL;
 	s_graphicsoptions.texturebits.generic.name	= "Texture Quality:";
@@ -1209,6 +1288,7 @@ void GraphicsOptions_MenuInit( void )
 	s_graphicsoptions.texturebits.generic.y	    = y;
 	s_graphicsoptions.texturebits.itemnames     = tq_names;
 	y += BIGCHAR_HEIGHT+2;
+	*/
 
 	// references/modifies "r_textureMode"
 	s_graphicsoptions.filter.generic.type   = MTYPE_SPINCONTROL;
@@ -1217,6 +1297,24 @@ void GraphicsOptions_MenuInit( void )
 	s_graphicsoptions.filter.generic.x	    = 400;
 	s_graphicsoptions.filter.generic.y	    = y;
 	s_graphicsoptions.filter.itemnames      = filter_names;
+	y += BIGCHAR_HEIGHT+2;
+
+	// references/modifies "r_ext_max_anisotropy" & "r_ext_texture_filter_anisotropic"
+	s_graphicsoptions.aniso.generic.type     = MTYPE_SPINCONTROL;
+	s_graphicsoptions.aniso.generic.name     = "Anisotropic Filtering:";
+	s_graphicsoptions.aniso.generic.flags    = QMF_PULSEIFFOCUS|QMF_SMALLFONT;
+	s_graphicsoptions.aniso.generic.x        = 400;
+	s_graphicsoptions.aniso.generic.y        = y;
+	s_graphicsoptions.aniso.itemnames        = aniso_names;
+	y += BIGCHAR_HEIGHT+2;
+
+	// references/modifies "new_ui_scale"
+	s_graphicsoptions.uiscale.generic.type     = MTYPE_SPINCONTROL;
+	s_graphicsoptions.uiscale.generic.name     = "UI Scale:";
+	s_graphicsoptions.uiscale.generic.flags    = QMF_PULSEIFFOCUS|QMF_SMALLFONT;
+	s_graphicsoptions.uiscale.generic.x        = 400;
+	s_graphicsoptions.uiscale.generic.y        = y;
+	s_graphicsoptions.uiscale.itemnames        = uiscale_names;
 	y += 2*BIGCHAR_HEIGHT;
 
 	s_graphicsoptions.driverinfo.generic.type     = MTYPE_PTEXT;
@@ -1260,17 +1358,19 @@ void GraphicsOptions_MenuInit( void )
 	Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.network );
 
 	Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.list );
-	Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.driver );
-	Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.allow_extensions );
+	/* deprecated (Vulkan-only): Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.driver ); */
+	/* deprecated (Vulkan-only): Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.allow_extensions ); */
 	Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.ratio );
 	Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.mode );
-	Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.colordepth );
+	/* deprecated (Vulkan-only): Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.colordepth ); */
 	Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.fs );
 	Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.lighting );
 	Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.geometry );
 	Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.tq );
-	Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.texturebits );
+	/* deprecated (Vulkan-only): Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.texturebits ); */
 	Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.filter );
+	Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.aniso );
+	Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.uiscale );
 	Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.driverinfo );
 
 	Menu_AddItem( &s_graphicsoptions.menu, ( void * ) &s_graphicsoptions.back );
