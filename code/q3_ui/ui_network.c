@@ -206,15 +206,15 @@ static void UI_NetworkOptionsMenu_Init( void ) {
 	networkOptionsInfo.network.style				= UI_RIGHT;
 	networkOptionsInfo.network.color				= color_red;
 
-	y = 240 - 1 * (BIGCHAR_HEIGHT+2);
-	networkOptionsInfo.rate.generic.type		= MTYPE_SPINCONTROL;
-	networkOptionsInfo.rate.generic.name		= "Data Rate:";
-	networkOptionsInfo.rate.generic.flags		= QMF_PULSEIFFOCUS|QMF_SMALLFONT;
-	networkOptionsInfo.rate.generic.callback	= UI_NetworkOptionsMenu_Event;
-	networkOptionsInfo.rate.generic.id			= ID_RATE;
-	networkOptionsInfo.rate.generic.x			= 400;
-	networkOptionsInfo.rate.generic.y			= y;
-	networkOptionsInfo.rate.itemnames			= rate_items;
+	// y = 240 - 1 * (BIGCHAR_HEIGHT+2);
+	// networkOptionsInfo.rate.generic.type		= MTYPE_SPINCONTROL;
+	// networkOptionsInfo.rate.generic.name		= "Data Rate:";
+	// networkOptionsInfo.rate.generic.flags		= QMF_PULSEIFFOCUS|QMF_SMALLFONT;
+	// networkOptionsInfo.rate.generic.callback	= UI_NetworkOptionsMenu_Event;
+	// networkOptionsInfo.rate.generic.id			= ID_RATE;
+	// networkOptionsInfo.rate.generic.x			= 400;
+	// networkOptionsInfo.rate.generic.y			= y;
+	// networkOptionsInfo.rate.itemnames			= rate_items;
 
 	networkOptionsInfo.back.generic.type		= MTYPE_BITMAP;
 	networkOptionsInfo.back.generic.name		= ART_BACK0;
@@ -234,7 +234,7 @@ static void UI_NetworkOptionsMenu_Init( void ) {
 	Menu_AddItem( &networkOptionsInfo.menu, ( void * ) &networkOptionsInfo.display );
 	Menu_AddItem( &networkOptionsInfo.menu, ( void * ) &networkOptionsInfo.sound );
 	Menu_AddItem( &networkOptionsInfo.menu, ( void * ) &networkOptionsInfo.network );
-	Menu_AddItem( &networkOptionsInfo.menu, ( void * ) &networkOptionsInfo.rate );
+	// Menu_AddItem( &networkOptionsInfo.menu, ( void * ) &networkOptionsInfo.rate );
 	Menu_AddItem( &networkOptionsInfo.menu, ( void * ) &networkOptionsInfo.back );
 
 	rate = trap_Cvar_VariableValue( "rate" );
