@@ -709,7 +709,7 @@ void UI_DrawProportionalString_AutoWrapped( int x, int y, int xmax, int ystep, c
 UI_DrawString2
 =================
 */
-static void UI_DrawString2( int x, int y, const char* str, vec4_t color, int charw, int charh )
+static void UI_DrawString2( int x, int y, const char* str, vec4_t color, int charw, int charh, float fontMul )
 {
 	const char* s;
 	char	ch;
@@ -752,7 +752,7 @@ static void UI_DrawString2( int x, int y, const char* str, vec4_t color, int cha
 		ch = *s & 255;
 		if ( uis.useFont ) {
 			glyphInfo_t *glyph = &uis.font.glyphs[ch & 255];
-			float useScale = ( (float)charh / (float)PROP_HEIGHT ) * uis.fontScale * uis.font.glyphScale;
+			float useScale = ( (float)charh / (float)PROP_HEIGHT ) * uis.fontScale * uis.font.glyphScale * fontMul;
 			float glyphW = glyph->imageWidth*useScale*uis.xscale;
 
 			if ( ch != ' ' && glyph->imageWidth ) {
@@ -790,6 +790,7 @@ void UI_DrawString( int x, int y, const char* str, int style, vec4_t color )
 	int		len;
 	int		charw;
 	int		charh;
+	float		fontMul;
 	vec4_t	newcolor;
 	vec4_t	lowlight;
 	float	*drawcolor;
@@ -830,11 +831,16 @@ void UI_DrawString( int x, int y, const char* str, int style, vec4_t color )
 	else
 		drawcolor = color;
 
+	fontMul = 1.0f;
 	if ( uis.useFont ) {
-		// width must match the per-glyph advance used in UI_DrawString2
+		// width must match the per-glyph advance used in UI_DrawString2;
+		// if the proportional glyphs are wider than the monospace measure,
+		// shrink them uniformly to fit (fontMul) so aligned text keeps
+		// its stock layout instead of running into neighboring columns
 		const char *fs = str;
 		float useScale = ( (float)charh / (float)PROP_HEIGHT ) * uis.fontScale * uis.font.glyphScale;
 		float fwidth = 0;
+		int nchars = 0;
 
 		while ( *fs ) {
 			glyphInfo_t *glyph;
@@ -847,7 +853,12 @@ void UI_DrawString( int x, int y, const char* str, int style, vec4_t color )
 			glyph = &uis.font.glyphs[(unsigned char)*fs & 255];
 			glyphW = glyph->imageWidth * useScale;
 			fwidth += ( glyphW > charw ) ? glyphW : charw;
+			nchars++;
 			fs++;
+		}
+		if ( fwidth > (float)( nchars * charw ) && fwidth > 0 ) {
+			fontMul = (float)( nchars * charw ) / fwidth;
+			fwidth *= fontMul;
 		}
 		len = (int)fwidth;
 	} else {
@@ -875,10 +886,10 @@ void UI_DrawString( int x, int y, const char* str, int style, vec4_t color )
 	{
 		dropcolor[0] = dropcolor[1] = dropcolor[2] = 0;
 		dropcolor[3] = drawcolor[3];
-		UI_DrawString2(x+2,y+2,str,dropcolor,charw,charh);
+		UI_DrawString2(x+2,y+2,str,dropcolor,charw,charh,fontMul);
 	}
 
-	UI_DrawString2(x,y,str,drawcolor,charw,charh);
+	UI_DrawString2(x,y,str,drawcolor,charw,charh,fontMul);
 }
 
 /*
@@ -995,6 +1006,7 @@ void UI_MouseEvent( int dx, int dy )
 
 	// convert X bias to 640 coords
 	bias = uis.bias / uis.xscale;
+	int ybias = ( uis.yscale != 0 ) ? (int)( uis.ybias / uis.yscale ) : 0;
 
 	// update mouse screen position
 	uis.cursorx += dx;
@@ -1004,10 +1016,10 @@ void UI_MouseEvent( int dx, int dy )
 		uis.cursorx = SCREEN_WIDTH+bias;
 
 	uis.cursory += dy;
-	if (uis.cursory < 0)
-		uis.cursory = 0;
-	else if (uis.cursory > SCREEN_HEIGHT)
-		uis.cursory = SCREEN_HEIGHT;
+	if (uis.cursory < -ybias)
+		uis.cursory = -ybias;
+	else if (uis.cursory > SCREEN_HEIGHT+ybias)
+		uis.cursory = SCREEN_HEIGHT+ybias;
 
 	// region test the active menu items
 	for (i=0; i<uis.activemenu->nitems; i++)
@@ -1187,17 +1199,12 @@ void UI_Init( void ) {
 	trap_GetGlconfig( &uis.glconfig );
 
 	// for 640x480 virtualized screen
+	// scaled to fill the display (independent x/y scale, no pillarbox);
+	// new_ui_scale below shrinks and centers the area when < 1
 	uis.xscale = uis.glconfig.vidWidth * (1.0/640.0);
 	uis.yscale = uis.glconfig.vidHeight * (1.0/480.0);
-	if ( uis.glconfig.vidWidth * 480 > uis.glconfig.vidHeight * 640 ) {
-		// wide screen
-		uis.bias = 0.5 * ( uis.glconfig.vidWidth - ( uis.glconfig.vidHeight * (640.0/480.0) ) );
-		uis.xscale = uis.yscale;
-	}
-	else {
-		// no wide screen
-		uis.bias = 0;
-	}
+	uis.bias = 0;
+	uis.ybias = 0;
 
 	// apply new_ui_scale (default 0.5): shrink the virtualized
 	// 640x480 area and center it on screen
