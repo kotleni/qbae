@@ -10,7 +10,9 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
+#include <unordered_map>
 #include <unistd.h>
 #include <vector>
 
@@ -39,6 +41,7 @@ static PFNGLCLEARDEPTHPROC pfn_glClearDepth = nullptr;
 static PFNGLDRAWARRAYSPROC pfn_glDrawArrays = nullptr;
 
 #include "mapdoc.h"
+#include "project.h"
 
 namespace fs = std::filesystem;
 
@@ -47,7 +50,6 @@ namespace fs = std::filesystem;
 struct Settings {
 	std::string q3map2Path = "q3map2";
 	std::string bspcPath = "bspc";
-	std::string gameDir = "~/.q3a/custom";
 	std::string enginePath; // empty = auto-detect
 	bool compileAas = true;
 	bool snap = true;
@@ -82,7 +84,6 @@ static void LoadSettings( Settings &s )
 		std::string k = line.substr( 0, eq ), v = line.substr( eq + 1 );
 		if ( k == "q3map2" ) s.q3map2Path = v;
 		else if ( k == "bspc" ) s.bspcPath = v;
-		else if ( k == "gameDir" ) s.gameDir = v;
 		else if ( k == "enginePath" ) s.enginePath = v;
 		else if ( k == "compileAas" ) s.compileAas = v == "1";
 		else if ( k == "snap" ) s.snap = v == "1";
@@ -98,7 +99,6 @@ static void SaveSettings( const Settings &s )
 	if ( !out ) return;
 	out << "q3map2=" << s.q3map2Path << "\n"
 	    << "bspc=" << s.bspcPath << "\n"
-	    << "gameDir=" << s.gameDir << "\n"
 	    << "enginePath=" << s.enginePath << "\n"
 	    << "compileAas=" << ( s.compileAas ? 1 : 0 ) << "\n"
 	    << "snap=" << ( s.snap ? 1 : 0 ) << "\n";
@@ -210,10 +210,11 @@ static bool SaveDocToGameDir( const MapDoc &docIn, const std::string &gameDirAbs
 }
 
 // stage bits: 1=bsp 2=vis 4=light 8=aas
-static bool CompileStages( const MapDoc &doc, const Settings &settings, const std::string &exeDir,
+// outputDirAbs is the fs_game directory the .map/.bsp/.aas are written to.
+static bool CompileStages( const MapDoc &doc, const std::string &outputDirAbs, const Settings &settings, const std::string &exeDir,
 	int stages, std::vector<std::string> &log )
 {
-	std::string gameDir = fs::absolute( ExpandHome( settings.gameDir ) ).string();
+	std::string gameDir = fs::absolute( ExpandHome( outputDirAbs ) ).string();
 	std::string err, mapRel;
 	if ( !SaveDocToGameDir( doc, gameDir, err, mapRel ) ) {
 		log.push_back( "error: " + err );
@@ -269,16 +270,15 @@ static bool CompileStages( const MapDoc &doc, const Settings &settings, const st
 	return true;
 }
 
-static bool CompileMap( const MapDoc &doc, const Settings &settings, const std::string &exeDir,
+static bool CompileMap( const MapDoc &doc, const std::string &outputDirAbs, const Settings &settings, const std::string &exeDir,
 	bool withAas, std::vector<std::string> &log )
 {
-	return CompileStages( doc, settings, exeDir, withAas ? 15 : 7, log );
+	return CompileStages( doc, outputDirAbs, settings, exeDir, withAas ? 15 : 7, log );
 }
 
-static void LaunchGame( const Settings &settings, const std::string &exeDir, const std::string &mapName, std::vector<std::string> &log )
+static void LaunchGame( const Settings &settings, const std::string &exeDir, const std::string &gameBase, const std::string &mapName, std::vector<std::string> &log )
 {
 	std::string engine = FindEngine( settings, exeDir );
-	std::string gameBase = BaseNameOf( ExpandHome( settings.gameDir ) );
 	// launch windowed at low resolution so the editor stays usable alongside
 	std::string cmd = ShellQuote( engine ) + " +set fs_game " + ShellQuote( gameBase ) +
 		" +set r_fullscreen 0 +set r_mode -1 +set r_customwidth 960 +set r_customheight 540" +
@@ -286,6 +286,36 @@ static void LaunchGame( const Settings &settings, const std::string &exeDir, con
 	log.push_back( "launch: " + cmd );
 	int rc = system( cmd.c_str() );
 	(void)rc;
+}
+
+// Copy project textures/ and scripts/ into the compile output dir (~/.q3a/<name>/).
+static bool SyncProjectAssets( const ProjectInfo &proj, const std::string &outputDirAbs, std::vector<std::string> &log )
+{
+	std::error_code ec;
+	fs::path out = fs::path( outputDirAbs );
+	fs::create_directories( out / "maps", ec );
+	fs::create_directories( out / "scripts", ec );
+	fs::create_directories( out / "textures", ec );
+	auto copyTree = [&]( const fs::path &srcDir, const fs::path &dstDir ) -> bool {
+		if ( !fs::is_directory( srcDir, ec ) ) return true;
+		for ( const auto &e : fs::recursive_directory_iterator( srcDir, ec ) ) {
+			if ( ec ) break;
+			if ( !e.is_regular_file( ec ) ) continue;
+			fs::path rel = fs::relative( e.path(), srcDir, ec );
+			fs::path dst = dstDir / rel;
+			fs::create_directories( dst.parent_path(), ec );
+			fs::copy_file( e.path(), dst, fs::copy_options::overwrite_existing, ec );
+			if ( ec ) {
+				log.push_back( "error: cannot copy " + e.path().string() + ": " + ec.message() );
+				return false;
+			}
+		}
+		return true;
+	};
+	if ( !copyTree( proj.root / "textures", out / "textures" ) ) return false;
+	if ( !copyTree( proj.root / "scripts", out / "scripts" ) ) return false;
+	log.push_back( "synced project assets -> " + out.string() );
+	return true;
 }
 
 static bool GenerateDemoFiles( const std::string &gameDirAbs, std::string &err, MapDoc *outDoc )
@@ -335,6 +365,47 @@ struct EditorState {
 	char pathBuf[512] = "";
 	char newKeyBuf[128] = "";
 	char newValBuf[256] = "";
+
+	// ---- projects screen / current project ----
+	bool showProjects = true; // start screen; editor shown only with a project open
+	bool hasProject = false;
+	ProjectInfo project;
+	std::vector<ProjectInfo> projectList;
+	char projectNameBuf[128] = "";
+	std::string projectError;
+	ProjectFiles projectFiles;
+	std::string savedDocText; // SerializeMap() snapshot for dirty checks
+
+	// ---- pending modal actions ----
+	// Unsaved-kind: 0 none, 1 switch level, 2 close project, 3 close shader, 4 open Create, 5 open shader
+	int pendingKind = 0;
+	std::string pendingAux;
+	// Confirm-kind: 0 none, 1 delete project, 2 delete level, 3 delete texture, 4 delete shader
+	int confirmKind = 0;
+	std::string confirmTarget;
+	std::string confirmMessage;
+	bool wantOpenCreate = false;
+	bool wantConfirmPopup = false;
+	bool wantUnsavedPopup = false;
+
+	// ---- create dialog ----
+	int createType = 0; // 0 level(empty) 1 level(demo) 2 shader
+	char createNameBuf[128] = "";
+	std::string createError;
+
+	// ---- shader text editor ----
+	bool shaderOpen = false;
+	std::string shaderRel; // relative to scripts/
+	std::string shaderBuffer;
+	std::string shaderSaved;
+	bool shaderWantClose = false;
+
+	// ---- TGA texture preview ----
+	struct TexCacheEntry { unsigned int tex = 0; int w = 0, h = 0; };
+	std::unordered_map<std::string, TexCacheEntry> texCache; // abs path -> GL texture
+	bool texPreviewOpen = false;
+	std::string texPreviewRel; // relative to textures/
+	std::string texPreviewPath;
 };
 
 static void LogLine( EditorState &st, const std::string &line )
@@ -1049,8 +1120,14 @@ static void DrawProperties( EditorState &st )
 
 // ---------- app -------------------------------------------------------------
 
+static bool HasLevelLoaded( const EditorState &st ); // defined with project helpers below
+
 static void AddBrushCmd( EditorState &st )
 {
+	if ( !HasLevelLoaded( st ) ) {
+		LogLine( st, "error: no level loaded - use + Create in the sidebar to make one" );
+		return;
+	}
 	Brush b;
 	b.mn = { st.views[0].cu - 128, st.views[0].cv - 128, 0 };
 	b.mx = { st.views[0].cu + 128, st.views[0].cv + 128, 256 };
@@ -1086,11 +1163,74 @@ static void DuplicateSelection( EditorState &st )
 	}
 }
 
+// ---------- project helpers -------------------------------------------------
+
+static void OpenShaderFile( EditorState &st, const std::string &rel );
+static void EvictAllTexCache( EditorState &st );
+
+static bool HasLevelLoaded( const EditorState &st )
+{
+	return st.hasProject && !st.doc.name.empty() && !st.doc.filePath.empty();
+}
+
+static bool DocIsDirty( const EditorState &st )
+{
+	std::string cur;
+	if ( !SerializeMap( st.doc, cur ) ) return false;
+	return cur != st.savedDocText;
+}
+
+static bool ShaderIsDirty( const EditorState &st )
+{
+	return st.shaderOpen && st.shaderBuffer != st.shaderSaved;
+}
+
+static bool AnyDirty( const EditorState &st )
+{
+	return DocIsDirty( st ) || ShaderIsDirty( st );
+}
+
+static void MarkDocSaved( EditorState &st )
+{
+	std::string cur;
+	if ( SerializeMap( st.doc, cur ) ) {
+		st.savedDocText = cur;
+	}
+}
+
+static void RefreshProjects( EditorState &st )
+{
+	st.projectList = ListProjects();
+}
+
+static void RefreshProjectFiles( EditorState &st )
+{
+	if ( st.hasProject ) {
+		st.projectFiles = ListProjectFiles( st.project );
+	}
+}
+
+static bool SaveShaderFile( EditorState &st )
+{
+	if ( !st.shaderOpen ) return true;
+	if ( !st.hasProject ) { LogLine( st, "error: no project open" ); return false; }
+	fs::path path = st.project.root / "scripts" / st.shaderRel;
+	std::ofstream out( path, std::ios::binary | std::ios::trunc );
+	if ( !out ) { LogLine( st, "error: cannot write " + path.string() ); return false; }
+	out << st.shaderBuffer;
+	if ( !out ) { LogLine( st, "error: write failed: " + path.string() ); return false; }
+	st.shaderSaved = st.shaderBuffer;
+	LogLine( st, "saved " + path.string() );
+	return true;
+}
+
 static bool SaveDoc( EditorState &st )
 {
+	if ( !st.hasProject ) { LogLine( st, "error: no project open" ); return false; }
+	if ( st.doc.name.empty() ) { LogLine( st, "error: no level loaded - use Create to make one" ); return false; }
 	std::string path = st.doc.filePath;
 	if ( path.empty() ) {
-		path = ( fs::path( ExpandHome( st.settings.gameDir ) ) / "maps" / ( st.doc.name + ".map" ) ).string();
+		path = ProjectMapPath( st.project, st.doc.name ).string();
 	}
 	std::error_code ec;
 	fs::create_directories( fs::path( path ).parent_path(), ec );
@@ -1100,17 +1240,714 @@ static bool SaveDoc( EditorState &st )
 		return false;
 	}
 	st.doc.filePath = path;
+	MarkDocSaved( st );
+	st.project.lastLevel = st.doc.name;
+	WriteProjectMeta( st.project, err );
 	snprintf( st.pathBuf, sizeof( st.pathBuf ), "%s", path.c_str() );
+	RefreshProjectFiles( st );
 	LogLine( st, "saved " + path );
+	return true;
+}
+
+static bool LoadLevel( EditorState &st, const std::string &base )
+{
+	std::string err;
+	fs::path path = ProjectMapPath( st.project, base );
+	MapDoc nd;
+	if ( !LoadMapFile( nd, path.string(), err ) ) {
+		LogLine( st, "error: " + err );
+		return false;
+	}
+	st.doc = nd;
+	st.selBrush = st.selEntity = -1;
+	MarkDocSaved( st );
+	st.project.lastLevel = base;
+	WriteProjectMeta( st.project, err );
+	snprintf( st.pathBuf, sizeof( st.pathBuf ), "%s", path.string().c_str() );
+	LogLine( st, "opened level " + path.string() );
+	return true;
+}
+
+static void UnloadDoc( EditorState &st )
+{
+	st.doc = MapDoc();
+	st.doc.name.clear();
+	st.doc.filePath.clear();
+	st.selBrush = st.selEntity = -1;
+	MarkDocSaved( st );
+	st.pathBuf[0] = 0;
+}
+
+static void CloseShaderWindow( EditorState &st )
+{
+	st.shaderOpen = false;
+	st.shaderRel.clear();
+	st.shaderBuffer.clear();
+	st.shaderSaved.clear();
+}
+
+static void DoCloseProject( EditorState &st )
+{
+	EvictAllTexCache( st );
+	CloseShaderWindow( st );
+	st.texPreviewOpen = false;
+	UnloadDoc( st );
+	std::string name = st.project.name;
+	st.hasProject = false;
+	st.project = ProjectInfo();
+	st.projectFiles = ProjectFiles();
+	st.showProjects = true;
+	RefreshProjects( st );
+	if ( !name.empty() ) LogLine( st, "closed project " + name );
+}
+
+static bool OpenProjectByName( EditorState &st, const std::string &name )
+{
+	ProjectInfo p;
+	p.name = name;
+	p.root = ProjectRoot( name );
+	std::error_code ec;
+	if ( !fs::is_directory( p.root, ec ) ) {
+		LogLine( st, "error: project not found: " + p.root.string() );
+		return false;
+	}
+	ReadProjectMeta( p );
+	EvictAllTexCache( st );
+	CloseShaderWindow( st );
+	st.texPreviewOpen = false;
+	st.project = p;
+	st.hasProject = true;
+	st.showProjects = false;
+	RefreshProjectFiles( st );
+	LogLine( st, "opened project " + name + " (" + p.root.string() + ")" );
+
+	// Restore last opened level (fallback: first level, else none).
+	std::string level;
+	if ( !p.lastLevel.empty() &&
+	     std::find( st.projectFiles.maps.begin(), st.projectFiles.maps.end(), p.lastLevel ) != st.projectFiles.maps.end() ) {
+		level = p.lastLevel;
+	} else if ( !st.projectFiles.maps.empty() ) {
+		level = st.projectFiles.maps[0];
+	}
+	if ( !level.empty() ) {
+		LoadLevel( st, level );
+	} else {
+		UnloadDoc( st );
+		LogLine( st, "no levels in project yet - use Create (sidebar) to make one" );
+	}
+	return true;
+}
+
+// Run a pending action recorded before an Unsaved-changes resolution.
+static void ExecutePending( EditorState &st )
+{
+	int kind = st.pendingKind;
+	std::string aux = st.pendingAux;
+	st.pendingKind = 0;
+	st.pendingAux.clear();
+	switch ( kind ) {
+		case 1: LoadLevel( st, aux ); break;
+		case 2: DoCloseProject( st ); break;
+		case 3: CloseShaderWindow( st ); break;
+		case 4: st.wantOpenCreate = true; break;
+		case 5: OpenShaderFile( st, aux ); break;
+		default: break;
+	}
+}
+
+static void RequestUnsavedThen( EditorState &st, int kind, const std::string &aux = "" )
+{
+	st.pendingKind = kind;
+	st.pendingAux = aux;
+	// Opened at top level in main(): popup IDs are scoped to the ID stack,
+	// so OpenPopup from inside a child window would never match BeginPopupModal.
+	st.wantUnsavedPopup = true;
+}
+
+static void RequestSwitchLevel( EditorState &st, const std::string &base )
+{
+	if ( HasLevelLoaded( st ) && st.doc.name == base ) return;
+	if ( AnyDirty( st ) ) {
+		RequestUnsavedThen( st, 1, base );
+	} else {
+		LoadLevel( st, base );
+	}
+}
+
+static void RequestCloseProject( EditorState &st )
+{
+	if ( AnyDirty( st ) ) {
+		RequestUnsavedThen( st, 2 );
+	} else {
+		DoCloseProject( st );
+	}
+}
+
+static bool CompileCurrent( EditorState &st, int stages )
+{
+	if ( !st.hasProject ) { LogLine( st, "error: no project open" ); return false; }
+	if ( !HasLevelLoaded( st ) ) { LogLine( st, "error: no level loaded" ); return false; }
+	std::string output = CompileOutputDir( st.project.name ).string();
+	// Sync textures/scripts so Run never launches with missing (dev) textures.
+	if ( !SyncProjectAssets( st.project, output, st.log ) ) return false;
+	bool ok = CompileStages( st.doc, output, st.settings, st.exeDir, stages, st.log );
+	SaveSettings( st.settings );
+	return ok;
+}
+
+static bool CompileAllProject( EditorState &st )
+{
+	if ( !st.hasProject ) { LogLine( st, "error: no project open" ); return false; }
+	if ( ShaderIsDirty( st ) && !SaveShaderFile( st ) ) return false;
+	if ( HasLevelLoaded( st ) && DocIsDirty( st ) && !SaveDoc( st ) ) return false;
+	RefreshProjectFiles( st );
+	if ( st.projectFiles.maps.empty() ) { LogLine( st, "error: project has no levels to compile" ); return false; }
+	std::string output = CompileOutputDir( st.project.name ).string();
+	if ( !SyncProjectAssets( st.project, output, st.log ) ) return false;
+	int stages = st.settings.compileAas ? 15 : 7;
+	int okCount = 0, failCount = 0;
+	std::vector<std::string> levels = st.projectFiles.maps;
+	for ( const std::string &base : levels ) {
+		LogLine( st, "== compile level " + base + " ==" );
+		MapDoc d;
+		std::string err;
+		fs::path path = ProjectMapPath( st.project, base );
+		if ( !LoadMapFile( d, path.string(), err ) ) {
+			LogLine( st, "error: " + err );
+			failCount++;
+			continue;
+		}
+		if ( CompileStages( d, output, st.settings, st.exeDir, stages, st.log ) ) okCount++;
+		else failCount++;
+	}
+	LogLine( st, "compile all: " + std::to_string( okCount ) + " ok, " + std::to_string( failCount ) + " failed -> " + output );
+	SaveSettings( st.settings );
+	return failCount == 0;
+}
+
+static bool LaunchCurrent( EditorState &st )
+{
+	if ( !st.hasProject ) { LogLine( st, "error: no project open" ); return false; }
+	if ( !HasLevelLoaded( st ) ) { LogLine( st, "error: no level loaded" ); return false; }
+	fs::path bsp = CompileOutputDir( st.project.name ) / "maps" / ( st.doc.name + ".bsp" );
+	std::error_code ec;
+	if ( !fs::exists( bsp, ec ) ) {
+		LogLine( st, "error: " + bsp.string() + " not compiled yet - compile first" );
+		return false;
+	}
+	LaunchGame( st.settings, st.exeDir, st.project.name, st.doc.name, st.log );
 	return true;
 }
 
 static void stagesMenuItem( EditorState &st, const char *label, int stages )
 {
 	if ( ImGui::MenuItem( label ) ) {
-		CompileStages( st.doc, st.settings, st.exeDir, stages, st.log );
-		SaveSettings( st.settings );
+		CompileCurrent( st, stages );
 	}
+}
+
+// ---------- projects screen / sidebar / modals / preview windows ------------
+
+static void EvictTexCacheEntry( EditorState &st, const std::string &absPath )
+{
+	auto it = st.texCache.find( absPath );
+	if ( it != st.texCache.end() ) {
+		if ( it->second.tex ) glDeleteTextures( 1, &it->second.tex );
+		st.texCache.erase( it );
+	}
+}
+
+static void EvictAllTexCache( EditorState &st )
+{
+	for ( auto &kv : st.texCache ) {
+		if ( kv.second.tex ) glDeleteTextures( 1, &kv.second.tex );
+	}
+	st.texCache.clear();
+}
+
+static void OpenShaderFile( EditorState &st, const std::string &rel )
+{
+	if ( !st.hasProject ) return;
+	fs::path path = st.project.root / "scripts" / rel;
+	std::ifstream in( path, std::ios::binary );
+	if ( !in ) { LogLine( st, "error: cannot open " + path.string() ); return; }
+	std::string content( ( std::istreambuf_iterator<char>( in ) ), std::istreambuf_iterator<char>() );
+	st.shaderRel = rel;
+	st.shaderBuffer = content;
+	st.shaderSaved = content;
+	st.shaderOpen = true;
+	st.shaderWantClose = false;
+	LogLine( st, "opened script " + path.string() );
+}
+
+static void RequestOpenShader( EditorState &st, const std::string &rel )
+{
+	if ( st.shaderOpen && st.shaderRel == rel ) return;
+	if ( ShaderIsDirty( st ) ) {
+		RequestUnsavedThen( st, 5, rel );
+	} else {
+		OpenShaderFile( st, rel );
+	}
+}
+
+static void RequestDeleteProject( EditorState &st, const std::string &name )
+{
+	st.confirmKind = 1;
+	st.confirmTarget = name;
+	st.confirmMessage = "Delete project '" + name + "' and all its files in ~/.qbae/projects/?\n"
+		"The compiled output in ~/.q3a/" + name + "/ will NOT be removed.";
+	st.wantConfirmPopup = true; // opened at top level (ID-stack scoping, see RequestUnsavedThen)
+}
+
+static void RequestDeleteProjectFile( EditorState &st, const std::string &relGeneric )
+{
+	st.confirmKind = 5;
+	st.confirmTarget = relGeneric;
+	st.confirmMessage = "Delete file '" + relGeneric + "' from the project?";
+	fs::path rel( relGeneric );
+	if ( rel.parent_path().generic_string() == "maps" && rel.extension() == ".map" &&
+	     HasLevelLoaded( st ) && st.doc.name == rel.stem().string() && DocIsDirty( st ) ) {
+		st.confirmMessage += "\nThis level has unsaved changes, which will be lost.";
+	}
+	st.wantConfirmPopup = true;
+}
+
+static void ExecuteConfirm( EditorState &st )
+{
+	int kind = st.confirmKind;
+	std::string target = st.confirmTarget;
+	st.confirmKind = 0;
+	st.confirmTarget.clear();
+	std::error_code ec;
+	std::string err;
+	switch ( kind ) {
+		case 1: // delete project (source only; ~/.q3a/<name> output is kept)
+			if ( DeleteProject( target, err ) ) {
+				LogLine( st, "deleted project " + target + " (source only; compiled output in ~/.q3a/" + target + "/ kept)" );
+				RefreshProjects( st );
+			} else {
+				LogLine( st, "error: " + err );
+			}
+			break;
+		case 5: { // delete an arbitrary project file (tree rows)
+			fs::path rel( target );
+			fs::path path = st.project.root / rel;
+			if ( !fs::remove( path, ec ) ) {
+				LogLine( st, "error: cannot delete " + path.string() );
+				break;
+			}
+			std::string parent = rel.parent_path().generic_string();
+			if ( parent == "maps" && rel.extension() == ".map" &&
+			     HasLevelLoaded( st ) && st.doc.name == rel.stem().string() ) {
+				UnloadDoc( st );
+				st.project.lastLevel.clear();
+				WriteProjectMeta( st.project, err );
+			}
+			if ( parent.rfind( "textures", 0 ) == 0 ) {
+				std::string afterTex = rel.generic_string().substr( std::string( "textures/" ).size() );
+				EvictTexCacheEntry( st, path.string() );
+				if ( st.texPreviewOpen && st.texPreviewRel == afterTex ) st.texPreviewOpen = false;
+			}
+			if ( parent.rfind( "scripts", 0 ) == 0 ) {
+				std::string afterScripts = rel.generic_string().substr( std::string( "scripts/" ).size() );
+				if ( st.shaderOpen && st.shaderRel == afterScripts ) CloseShaderWindow( st );
+			}
+			RefreshProjectFiles( st );
+			LogLine( st, "deleted file " + path.string() );
+			break;
+		}
+		default: break;
+	}
+}
+
+static void DrawConfirmModal( EditorState &st )
+{
+	if ( ImGui::BeginPopupModal( "Confirm##modal", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) ) {
+		ImGui::TextWrapped( "%s", st.confirmMessage.c_str() );
+		ImGui::Spacing();
+		const char *label = ( st.confirmKind == 1 ) ? "Delete Project" : "Delete";
+		if ( ImGui::Button( label ) ) {
+			ExecuteConfirm( st );
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::SameLine();
+		if ( ImGui::Button( "Cancel" ) ) {
+			st.confirmKind = 0;
+			st.confirmTarget.clear();
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
+	}
+}
+
+static void DrawUnsavedModal( EditorState &st )
+{
+	if ( ImGui::BeginPopupModal( "Unsaved Changes##modal", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) ) {
+		ImGui::Text( "You have unsaved changes:" );
+		if ( DocIsDirty( st ) ) {
+			ImGui::BulletText( "level %s", HasLevelLoaded( st ) ? st.doc.name.c_str() : "(unsaved)" );
+		}
+		if ( ShaderIsDirty( st ) ) {
+			ImGui::BulletText( "script scripts/%s", st.shaderRel.c_str() );
+		}
+		ImGui::Spacing();
+		if ( ImGui::Button( "Save" ) ) {
+			bool ok = true;
+			if ( DocIsDirty( st ) ) ok = SaveDoc( st );
+			if ( ok && ShaderIsDirty( st ) ) ok = SaveShaderFile( st );
+			ImGui::CloseCurrentPopup();
+			if ( ok ) {
+				ExecutePending( st );
+			} else {
+				st.pendingKind = 0;
+				st.pendingAux.clear();
+				LogLine( st, "error: save failed, action cancelled" );
+			}
+		}
+		ImGui::SameLine();
+		if ( ImGui::Button( "Discard" ) ) {
+			ImGui::CloseCurrentPopup();
+			ExecutePending( st );
+		}
+		ImGui::SameLine();
+		if ( ImGui::Button( "Cancel" ) ) {
+			st.pendingKind = 0;
+			st.pendingAux.clear();
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
+	}
+}
+
+static std::string TrimmedCopy( const std::string &s )
+{
+	size_t a = s.find_first_not_of( " \t\r\n" );
+	if ( a == std::string::npos ) return "";
+	size_t b = s.find_last_not_of( " \t\r\n" );
+	return s.substr( a, b - a + 1 );
+}
+
+static void DrawCreateModal( EditorState &st )
+{
+	if ( ImGui::BeginPopupModal( "Create Item##modal", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) ) {
+		ImGui::Text( "Create in project %s:", st.project.name.c_str() );
+		ImGui::RadioButton( "Level (empty)", &st.createType, 0 );
+		ImGui::RadioButton( "Level (demo template)", &st.createType, 1 );
+		ImGui::RadioButton( "Shader script", &st.createType, 2 );
+		ImGui::Spacing();
+		ImGui::SetNextItemWidth( 320 );
+		bool enterPressed = ImGui::InputTextWithHint( "name", "e.g. arena2", st.createNameBuf, sizeof( st.createNameBuf ),
+			ImGuiInputTextFlags_EnterReturnsTrue );
+		// target preview
+		{
+			std::string raw = TrimmedCopy( st.createNameBuf );
+			std::string nm = ( st.createType == 2 ) ? StripKnownSuffix( raw, ".shader" ) : StripKnownSuffix( raw, ".map" );
+			ImGui::TextDisabled( "%s", ( st.createType == 2 )
+				? ( "scripts/" + nm + ".shader" ).c_str()
+				: ( "maps/" + nm + ".map" ).c_str() );
+		}
+		if ( !st.createError.empty() ) {
+			ImGui::TextColored( ImVec4( 1.0f, 0.45f, 0.45f, 1.0f ), "%s", st.createError.c_str() );
+		}
+		ImGui::Spacing();
+		bool createPressed = enterPressed || ImGui::Button( "Create" );
+		ImGui::SameLine();
+		bool cancelPressed = ImGui::Button( "Cancel" );
+		if ( cancelPressed ) {
+			st.createError.clear();
+			ImGui::CloseCurrentPopup();
+		} else if ( createPressed ) {
+			std::string raw = TrimmedCopy( st.createNameBuf );
+			std::string name = ( st.createType == 2 ) ? StripKnownSuffix( raw, ".shader" ) : StripKnownSuffix( raw, ".map" );
+			std::string err;
+			if ( !IsValidItemName( name, err ) ) {
+				st.createError = err;
+			} else if ( st.createType == 2 ) {
+				fs::path path = st.project.root / "scripts" / ( name + ".shader" );
+				std::error_code ec;
+				if ( fs::exists( path, ec ) ) {
+					st.createError = "scripts/" + name + ".shader already exists";
+				} else {
+					std::ofstream out( path, std::ios::binary );
+					if ( !out ) {
+						st.createError = "cannot write " + path.string();
+					} else {
+						out << MakeShaderTemplate( st.project );
+						out.close();
+						st.createError.clear();
+						st.createNameBuf[0] = 0;
+						RefreshProjectFiles( st );
+						LogLine( st, "created shader " + path.string() + " (click it in the tree to edit)" );
+						ImGui::CloseCurrentPopup();
+					}
+				}
+			} else {
+				fs::path path = ProjectMapPath( st.project, name );
+				std::error_code ec;
+				if ( fs::exists( path, ec ) ) {
+					st.createError = "maps/" + name + ".map already exists";
+				} else {
+					MapDoc nd = ( st.createType == 1 ) ? MakeDemoMap() : MapDoc();
+					nd.name = name;
+					std::string serr;
+					if ( !SaveMapFile( nd, path.string(), serr ) ) {
+						st.createError = serr;
+					} else {
+						st.createError.clear();
+						st.createNameBuf[0] = 0;
+						RefreshProjectFiles( st );
+						LogLine( st, "created level " + path.string() );
+						ImGui::CloseCurrentPopup();
+						LoadLevel( st, name );
+					}
+				}
+			}
+		}
+		ImGui::EndPopup();
+	}
+}
+
+static void DrawProjectsScreen( EditorState &st )
+{
+	ImVec2 avail = ImGui::GetContentRegionAvail();
+	float w = std::min( avail.x, 640.0f );
+	ImGui::SetCursorPosX( ( avail.x - w ) * 0.5f );
+	ImGui::BeginChild( "ProjectsPane", ImVec2( w, std::min( avail.y, 580.0f ) ), true );
+	ImGui::Text( "qbae level editor - Projects" );
+	ImGui::TextDisabled( "Projects root: %s", ProjectsRoot().string().c_str() );
+	ImGui::Separator();
+	ImGui::BeginChild( "ProjectList", ImVec2( 0, 260 ), true );
+	if ( st.projectList.empty() ) {
+		ImGui::TextDisabled( "No projects yet. Name one below and click Create Project." );
+	} else {
+		for ( const ProjectInfo &p : st.projectList ) {
+			ImGui::PushID( p.name.c_str() );
+			ImGui::Text( "%s", p.name.c_str() );
+			if ( !p.lastLevel.empty() ) {
+				ImGui::SameLine();
+				ImGui::TextDisabled( "(last level: %s)", p.lastLevel.c_str() );
+			}
+			ImGui::SameLine( w - 190.0f );
+			if ( ImGui::SmallButton( "Open" ) ) {
+				OpenProjectByName( st, p.name );
+			}
+			ImGui::SameLine();
+			if ( ImGui::SmallButton( "Delete" ) ) {
+				RequestDeleteProject( st, p.name );
+			}
+			ImGui::PopID();
+		}
+	}
+	ImGui::EndChild();
+	ImGui::Spacing();
+	ImGui::SetNextItemWidth( 320 );
+	bool enterPressed = ImGui::InputTextWithHint( "project name", "e.g. myarena", st.projectNameBuf, sizeof( st.projectNameBuf ),
+		ImGuiInputTextFlags_EnterReturnsTrue );
+	ImGui::SameLine();
+	bool createPressed = enterPressed || ImGui::Button( "Create Project" );
+	ImGui::SameLine();
+	if ( ImGui::Button( "Refresh" ) ) {
+		RefreshProjects( st );
+	}
+	if ( !st.projectError.empty() ) {
+		ImGui::TextColored( ImVec4( 1.0f, 0.45f, 0.45f, 1.0f ), "%s", st.projectError.c_str() );
+	}
+	ImGui::TextDisabled( "Creating a project seeds demo textures + custom.shader and opens it." );
+	if ( createPressed ) {
+		std::string name = TrimmedCopy( st.projectNameBuf );
+		ProjectInfo created;
+		std::string err;
+		if ( !CreateProject( name, created, err ) ) {
+			st.projectError = err;
+		} else {
+			st.projectError.clear();
+			st.projectNameBuf[0] = 0;
+			RefreshProjects( st );
+			LogLine( st, "created project " + created.root.string() );
+			OpenProjectByName( st, created.name );
+		}
+	}
+	ImGui::EndChild();
+}
+
+static void OpenTexturePreview( EditorState &st, const std::string &rel )
+{
+	st.texPreviewRel = rel;
+	st.texPreviewPath = ( st.project.root / "textures" / rel ).string();
+	st.texPreviewOpen = true;
+}
+
+static std::string LowerAscii( std::string s )
+{
+	for ( char &c : s ) c = (char)std::tolower( (unsigned char)c );
+	return s;
+}
+
+// Recursive project file tree: every file under the project root, folders
+// collapsible. Click behavior by type/location; everything else is listed
+// (and deletable) but has no open action.
+static void DrawProjectTreeDir( EditorState &st, const std::string &relDir )
+{
+	std::error_code ec;
+	fs::path dir = relDir.empty() ? st.project.root : ( st.project.root / relDir );
+	std::vector<fs::directory_entry> entries;
+	for ( const auto &e : fs::directory_iterator( dir, ec ) ) {
+		if ( ec ) break;
+		entries.push_back( e );
+	}
+	std::sort( entries.begin(), entries.end(), []( const fs::directory_entry &a, const fs::directory_entry &b ) {
+		bool ad = a.is_directory(), bd = b.is_directory();
+		if ( ad != bd ) return ad; // folders first
+		return a.path().filename().string() < b.path().filename().string();
+	} );
+	for ( const auto &e : entries ) {
+		std::string name = e.path().filename().string();
+		std::string rel = relDir.empty() ? name : ( relDir + "/" + name );
+		ImGui::PushID( ( "tree:" + rel ).c_str() );
+		if ( e.is_directory( ec ) ) {
+			if ( ImGui::TreeNodeEx( ( name + "/" ).c_str(), ImGuiTreeNodeFlags_DefaultOpen ) ) {
+				DrawProjectTreeDir( st, rel );
+				ImGui::TreePop();
+			}
+		} else {
+			fs::path rp( rel );
+			std::string ext = LowerAscii( rp.extension().string() );
+			std::string parent = rp.parent_path().generic_string();
+			bool selected = false;
+			if ( ext == ".map" && parent == "maps" ) {
+				selected = HasLevelLoaded( st ) && st.doc.name == rp.stem().string();
+			} else if ( ext == ".tga" && parent.rfind( "textures", 0 ) == 0 ) {
+				selected = st.texPreviewOpen && st.texPreviewRel == rel.substr( std::string( "textures/" ).size() );
+			} else if ( ext == ".shader" && parent.rfind( "scripts", 0 ) == 0 ) {
+				selected = st.shaderOpen && st.shaderRel == rel.substr( std::string( "scripts/" ).size() );
+			}
+			if ( ImGui::Selectable( name.c_str(), selected, 0, ImVec2( 165.0f, 0 ) ) ) {
+				if ( ext == ".map" && parent == "maps" ) {
+					RequestSwitchLevel( st, rp.stem().string() );
+				} else if ( ext == ".tga" && parent.rfind( "textures", 0 ) == 0 ) {
+					OpenTexturePreview( st, rel.substr( std::string( "textures/" ).size() ) );
+				} else if ( ext == ".shader" && parent.rfind( "scripts", 0 ) == 0 ) {
+					RequestOpenShader( st, rel.substr( std::string( "scripts/" ).size() ) );
+				} else {
+					LogLine( st, "no action for file " + rel );
+				}
+			}
+			ImGui::SameLine();
+			if ( ImGui::SmallButton( "x" ) ) RequestDeleteProjectFile( st, rel );
+		}
+		ImGui::PopID();
+	}
+}
+
+static void DrawProjectSidebar( EditorState &st, float height )
+{
+	ImGui::BeginChild( "ProjectPane", ImVec2( 250.0f, height ), true );
+	ImGui::Text( "%s", st.project.name.c_str() );
+	ImGui::TextDisabled( "Output: ~/.q3a/%s/", st.project.name.c_str() );
+	if ( ImGui::Button( "+ Create" ) ) {
+		st.createError.clear();
+		if ( DocIsDirty( st ) ) {
+			RequestUnsavedThen( st, 4 );
+		} else {
+			st.wantOpenCreate = true; // opened at top level in main() (ID-stack scoping)
+		}
+	}
+	ImGui::SameLine();
+	if ( ImGui::Button( "Close Project" ) ) {
+		RequestCloseProject( st );
+	}
+	ImGui::Separator();
+	if ( ImGui::SmallButton( "Refresh files" ) ) {
+		RefreshProjectFiles( st );
+	}
+	ImGui::SameLine( 150.0f );
+	ImGui::TextDisabled( "%s", st.project.root.string().c_str() );
+	ImGui::Separator();
+
+	DrawProjectTreeDir( st, "" );
+	ImGui::EndChild();
+}
+
+static int ShaderTextResizeCb( ImGuiInputTextCallbackData *data )
+{
+	if ( data->EventFlag == ImGuiInputTextFlags_CallbackResize ) {
+		std::string *s = (std::string *)data->UserData;
+		s->resize( (size_t)data->BufTextLen );
+		data->Buf = s->data();
+	}
+	return 0;
+}
+
+static void DrawShaderEditorWindow( EditorState &st )
+{
+	if ( !st.shaderOpen ) return;
+	std::string title = "Script: " + st.shaderRel + ( ShaderIsDirty( st ) ? " *" : "" );
+	ImGui::SetNextWindowSize( ImVec2( 560, 420 ), ImGuiCond_FirstUseEver );
+	if ( ImGui::Begin( title.c_str(), nullptr ) ) {
+		if ( ImGui::Button( "Save" ) ) {
+			SaveShaderFile( st );
+		}
+		ImGui::SameLine();
+		if ( ImGui::Button( "Close" ) ) {
+			st.shaderWantClose = true;
+		}
+		ImGui::SameLine();
+		ImGui::TextDisabled( "%s", ( st.project.root / "scripts" / st.shaderRel ).string().c_str() );
+		ImVec2 avail = ImGui::GetContentRegionAvail();
+		ImGui::InputTextMultiline( "##shadertext", st.shaderBuffer.data(), st.shaderBuffer.size() + 1,
+			ImVec2( -1.0f, std::max( avail.y, 50.0f ) ),
+			ImGuiInputTextFlags_CallbackResize, &ShaderTextResizeCb, (void *)&st.shaderBuffer );
+	}
+	ImGui::End();
+	if ( st.shaderWantClose ) {
+		st.shaderWantClose = false;
+		if ( ShaderIsDirty( st ) ) {
+			RequestUnsavedThen( st, 3 );
+		} else {
+			CloseShaderWindow( st );
+		}
+	}
+}
+
+static void DrawTexturePreviewWindow( EditorState &st )
+{
+	if ( !st.texPreviewOpen || !st.hasProject ) return;
+	const std::string &absPath = st.texPreviewPath;
+	auto it = st.texCache.find( absPath );
+	if ( it == st.texCache.end() ) {
+		int w = 0, h = 0;
+		std::vector<unsigned char> rgba;
+		std::string err;
+		if ( !LoadTGAFile( absPath, w, h, rgba, err ) ) {
+			LogLine( st, "error: " + err );
+			st.texPreviewOpen = false;
+			return;
+		}
+		GLuint tex = 0;
+		glGenTextures( 1, &tex );
+		glBindTexture( GL_TEXTURE_2D, tex );
+		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR );
+		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR );
+		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
+		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
+		glTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data() );
+		glBindTexture( GL_TEXTURE_2D, 0 );
+		EditorState::TexCacheEntry entry;
+		entry.tex = tex; entry.w = w; entry.h = h;
+		it = st.texCache.emplace( absPath, entry ).first;
+	}
+	std::string title = "Texture: " + st.texPreviewRel;
+	ImGui::SetNextWindowSize( ImVec2( 440, 500 ), ImGuiCond_FirstUseEver );
+	if ( ImGui::Begin( title.c_str(), &st.texPreviewOpen ) ) {
+		ImGui::Text( "%s  (%dx%d)", st.texPreviewRel.c_str(), it->second.w, it->second.h );
+		ImGui::TextDisabled( "%s", absPath.c_str() );
+		ImVec2 avail = ImGui::GetContentRegionAvail();
+		float scale = std::min( avail.x / (float)it->second.w, avail.y / (float)it->second.h );
+		if ( scale <= 0 ) scale = 1.0f;
+		ImVec2 sz( it->second.w * scale, it->second.h * scale );
+		ImGui::Image( (ImTextureID)(uintptr_t)it->second.tex, sz );
+	}
+	ImGui::End();
 }
 
 int main( int argc, char **argv )
@@ -1138,11 +1975,11 @@ int main( int argc, char **argv )
 			fprintf( stderr, "error: %s\n", err.c_str() );
 			return 1;
 		}
-		settings.gameDir = argv[3];
+		std::string outputDir = argv[3];
 		if ( argc >= 5 ) settings.q3map2Path = argv[4];
 		if ( argc >= 6 ) settings.bspcPath = argv[5];
 		std::vector<std::string> log;
-		bool ok = CompileMap( doc, settings, exeDir, true, log );
+		bool ok = CompileMap( doc, outputDir, settings, exeDir, true, log );
 		for ( const std::string &l : log ) printf( "%s\n", l.c_str() );
 		return ok ? 0 : 1;
 	}
@@ -1185,10 +2022,10 @@ int main( int argc, char **argv )
 	EditorState st;
 	st.settings = settings;
 	st.exeDir = exeDir;
-	st.doc = MakeDemoMap();
-	snprintf( st.pathBuf, sizeof( st.pathBuf ), "%s",
-		( fs::path( ExpandHome( st.settings.gameDir ) ) / "maps" / "demo.map" ).string().c_str() );
-	LogLine( st, "qbae level editor - workflow: edit -> Save -> Compile -> Launch in Game" );
+	UnloadDoc( st );
+	st.showProjects = true;
+	RefreshProjects( st );
+	LogLine( st, "qbae level editor - pick or create a project to start" );
 
 	bool running = true;
 	while ( running ) {
@@ -1201,37 +2038,17 @@ int main( int argc, char **argv )
 		ImGui_ImplSDL2_NewFrame();
 		ImGui::NewFrame();
 
-		// menu bar
+		// menu bar (editor only; the projects start screen has none)
 		float menuBarH = 0.0f;
-		if ( ImGui::BeginMainMenuBar() ) {
+		if ( !st.showProjects && ImGui::BeginMainMenuBar() ) {
 			menuBarH = ImGui::GetWindowHeight();
 			if ( ImGui::BeginMenu( "File" ) ) {
-				if ( ImGui::MenuItem( "New Empty" ) ) {
-					st.doc = MapDoc();
-					st.selBrush = st.selEntity = -1;
-				}
-				if ( ImGui::MenuItem( "New Demo Level" ) ) {
-					st.doc = MakeDemoMap();
-					st.selBrush = st.selEntity = -1;
-					LogLine( st, "new demo level loaded" );
-				}
-				if ( ImGui::MenuItem( "Open Map (from path field)" ) ) {
-					MapDoc nd;
-					std::string err;
-					if ( LoadMapFile( nd, st.pathBuf, err ) ) {
-						st.doc = nd;
-						st.selBrush = st.selEntity = -1;
-						LogLine( st, "opened " + std::string( st.pathBuf ) );
-					} else {
-						LogLine( st, "error: " + err );
-					}
-				}
 				if ( ImGui::MenuItem( "Save Map" ) ) {
 					SaveDoc( st );
 				}
-				if ( ImGui::MenuItem( "Save As (path field)" ) ) {
-					st.doc.filePath = st.pathBuf;
-					SaveDoc( st );
+				ImGui::Separator();
+				if ( ImGui::MenuItem( "Close Project" ) ) {
+					RequestCloseProject( st );
 				}
 				ImGui::EndMenu();
 			}
@@ -1242,6 +2059,10 @@ int main( int argc, char **argv )
 				if ( ImGui::BeginMenu( "Add Entity" ) ) {
 					for ( int i = 0; kEntityPresets[i]; i++ ) {
 						if ( ImGui::MenuItem( kEntityPresets[i] ) ) {
+							if ( !HasLevelLoaded( st ) ) {
+								LogLine( st, "error: no level loaded - use + Create in the sidebar to make one" );
+								break;
+							}
 							Entity e;
 							e.classname = kEntityPresets[i];
 							e.origin = { st.views[0].cu, st.views[0].cv, 32 };
@@ -1270,17 +2091,16 @@ int main( int argc, char **argv )
 				stagesMenuItem(st, "Compile Light Only", 4);
 				stagesMenuItem(st, "Compile AAS Only", 8);
 				ImGui::Separator();
-				if ( ImGui::MenuItem( "Full Compile" ) ) {
-					CompileStages( st.doc, st.settings, st.exeDir, st.settings.compileAas ? 15 : 7, st.log );
-					SaveSettings( st.settings );
+				if ( ImGui::MenuItem( "Compile All Levels (project)" ) ) {
+					CompileAllProject( st );
 				}
 				if ( ImGui::MenuItem( "Run (Compile + Launch)" ) ) {
-					if ( SaveDoc( st ) && CompileStages( st.doc, st.settings, st.exeDir, st.settings.compileAas ? 15 : 7, st.log ) ) {
-						LaunchGame( st.settings, st.exeDir, st.doc.name, st.log );
+					if ( SaveDoc( st ) && CompileCurrent( st, st.settings.compileAas ? 15 : 7 ) ) {
+						LaunchCurrent( st );
 					}
 				}
 				if ( ImGui::MenuItem( "Launch in Game" ) ) {
-					LaunchGame( st.settings, st.exeDir, st.doc.name, st.log );
+					LaunchCurrent( st );
 				}
 				ImGui::EndMenu();
 			}
@@ -1308,9 +2128,17 @@ int main( int argc, char **argv )
 		ImVec2 avail = ImGui::GetContentRegionAvail();
 		float rightW = 340.0f;
 		float bottomH = 150.0f;
+		float sidebarW = 258.0f;
+
+		if ( st.showProjects ) {
+			DrawProjectsScreen( st );
+		} else {
+		// left sidebar: project file tree (maps / textures / scripts)
+		DrawProjectSidebar( st, avail.y - bottomH - 8 );
+		ImGui::SameLine();
 
 		// left: Hammer-style 2x2 viewports (Top/Front/Side/3D)
-		ImGui::BeginChild( "LeftPane", ImVec2( avail.x - rightW - 8, avail.y - bottomH - 8 ), false );
+		ImGui::BeginChild( "LeftPane", ImVec2( avail.x - sidebarW - rightW - 16, avail.y - bottomH - 8 ), false );
 		{
 			ImVec2 la = ImGui::GetContentRegionAvail();
 			{
@@ -1368,15 +2196,17 @@ int main( int argc, char **argv )
 				ImGui::EndTabItem();
 			}
 			if ( ImGui::BeginTabItem( "Map" ) ) {
-				ImGui::Text( "File / Map" );
-				static char nameBuf[128];
-				snprintf( nameBuf, sizeof( nameBuf ), "%s", st.doc.name.c_str() );
-				if ( ImGui::InputTextWithHint( "map name", "demo", nameBuf, sizeof( nameBuf ) ) ) {
-					st.doc.name = nameBuf;
+				ImGui::Text( "Project / Level" );
+				ImGui::TextDisabled( "project: %s", st.project.name.c_str() );
+				ImGui::TextDisabled( "%s", st.project.root.string().c_str() );
+				if ( HasLevelLoaded( st ) ) {
+					ImGui::TextDisabled( "level: %s%s", st.doc.name.c_str(), DocIsDirty( st ) ? " *" : "" );
+					ImGui::TextDisabled( "%s", st.doc.filePath.c_str() );
+				} else {
+					ImGui::TextDisabled( "level: (none - use + Create in the sidebar)" );
 				}
-				ImGui::SetNextItemWidth( -1 );
-				ImGui::InputTextWithHint( "##path", "path/to/map.map", st.pathBuf, sizeof( st.pathBuf ) );
-				ImGui::TextDisabled( "Use File menu to Open / Save / Save As." );
+				ImGui::TextDisabled( "compile output (fs_game): %s", CompileOutputDir( st.project.name ).string().c_str() );
+				ImGui::TextDisabled( "Switch/delete levels in the sidebar tree." );
 				ImGui::Separator();
 				ImGui::Text( "Build Settings" );
 				auto textField = []( const char *label, std::string &val ) {
@@ -1389,7 +2219,6 @@ int main( int argc, char **argv )
 				};
 				textField( "q3map2 path", st.settings.q3map2Path );
 				textField( "bspc path", st.settings.bspcPath );
-				textField( "game dir (fs_game parent)", st.settings.gameDir );
 				textField( "engine path (blank=auto)", st.settings.enginePath );
 				ImGui::Checkbox( "compile AAS (bspc)", &st.settings.compileAas );
 				ImGui::Checkbox( "snap to 8 units", &st.settings.snap );
@@ -1402,6 +2231,7 @@ int main( int argc, char **argv )
 			ImGui::EndTabBar();
 		}
 		ImGui::EndChild();
+		} // end editor (project open)
 
 		// bottom log
 		ImGui::BeginChild( "LogPane", ImVec2( 0, bottomH ), true );
@@ -1436,6 +2266,26 @@ int main( int argc, char **argv )
 		ImGui::End();
 
 		ImGui::PopStyleColor();
+
+		if ( st.wantOpenCreate ) {
+			st.wantOpenCreate = false;
+			st.createError.clear();
+			ImGui::OpenPopup( "Create Item##modal" );
+		}
+		if ( st.wantConfirmPopup ) {
+			st.wantConfirmPopup = false;
+			ImGui::OpenPopup( "Confirm##modal" );
+		}
+		if ( st.wantUnsavedPopup ) {
+			st.wantUnsavedPopup = false;
+			ImGui::OpenPopup( "Unsaved Changes##modal" );
+		}
+		DrawCreateModal( st );
+		DrawConfirmModal( st );
+		DrawUnsavedModal( st );
+		DrawShaderEditorWindow( st );
+		DrawTexturePreviewWindow( st );
+
 		ImGui::Render();
 		glViewport( 0, 0, (int)( ImGui::GetIO().DisplaySize.x * ImGui::GetIO().DisplayFramebufferScale.x ),
 			(int)( ImGui::GetIO().DisplaySize.y * ImGui::GetIO().DisplayFramebufferScale.y ) );
@@ -1446,6 +2296,7 @@ int main( int argc, char **argv )
 		SDL_GL_SwapWindow( window );
 	}
 
+	EvictAllTexCache( st );
 	SaveSettings( st.settings );
 	if ( g_previewVBO ) { glDeleteBuffers( 1, &g_previewVBO ); }
 	if ( g_previewVAO ) { glDeleteVertexArrays( 1, &g_previewVAO ); }

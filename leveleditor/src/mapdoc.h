@@ -35,6 +35,13 @@ struct MapDoc {
 bool SaveMapFile( const MapDoc &doc, const std::string &path, std::string &err );
 bool LoadMapFile( MapDoc &doc, const std::string &path, std::string &err );
 
+// Serialized .map text (same bytes SaveMapFile writes); used for dirty checks.
+bool SerializeMap( const MapDoc &doc, std::string &out );
+
+// Load a TGA image as RGBA pixels (top-left origin, row-major).
+// Supports uncompressed (type 2) and RLE (type 10) true-color 24/32bpp.
+bool LoadTGAFile( const std::string &path, int &w, int &h, std::vector<unsigned char> &rgba, std::string &err );
+
 // Simple authored demo arena (room + platform + steps + pillars).
 MapDoc MakeDemoMap();
 

@@ -18,7 +18,7 @@ IMGUI_SRCS := \
 	third_party/imgui/backends/imgui_impl_sdl2.cpp \
 	third_party/imgui/backends/imgui_impl_opengl3.cpp
 
-EDITOR_SRCS := src/main.cpp src/mapdoc.cpp
+EDITOR_SRCS := src/main.cpp src/mapdoc.cpp src/project.cpp
 
 Q3MAP2_SRCS := \
 	$(wildcard tools/q3map2/*.cpp) \

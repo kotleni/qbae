@@ -49,7 +49,7 @@ static FVec Cross( FVec a, FVec b )
 }
 static float Dot( FVec a, FVec b ) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 
-static void WriteBrushBlock( std::ofstream &out, const Brush &b )
+static void WriteBrushBlock( std::ostream &out, const Brush &b )
 {
 	const float x0 = b.mn.x, y0 = b.mn.y, z0 = b.mn.z;
 	const float x1 = b.mx.x, y1 = b.mx.y, z1 = b.mx.z;
@@ -83,20 +83,15 @@ static void WriteBrushBlock( std::ofstream &out, const Brush &b )
 	out << "}\n";
 }
 
-static void WriteKv( std::ofstream &out, const std::map<std::string, std::string> &kv )
+static void WriteKv( std::ostream &out, const std::map<std::string, std::string> &kv )
 {
 	for ( const auto &e : kv ) {
 		out << '"' << EscQuote( e.first ) << "\" \"" << EscQuote( e.second ) << "\"\n";
 	}
 }
 
-bool SaveMapFile( const MapDoc &doc, const std::string &path, std::string &err )
+static bool WriteMapDoc( std::ostream &out, const MapDoc &doc )
 {
-	std::ofstream out( path );
-	if ( !out ) {
-		err = "cannot open for writing: " + path;
-		return false;
-	}
 
 	// worldspawn entity with all world brushes
 	out << "{\n\"classname\" \"worldspawn\"\n\"message\" \"qbae custom demo\"\n";
@@ -133,6 +128,30 @@ bool SaveMapFile( const MapDoc &doc, const std::string &path, std::string &err )
 		out << "}\n";
 	}
 	return (bool)out;
+}
+
+bool SaveMapFile( const MapDoc &doc, const std::string &path, std::string &err )
+{
+	std::ofstream out( path );
+	if ( !out ) {
+		err = "cannot open for writing: " + path;
+		return false;
+	}
+	if ( !WriteMapDoc( out, doc ) ) {
+		err = "write failed: " + path;
+		return false;
+	}
+	return true;
+}
+
+bool SerializeMap( const MapDoc &doc, std::string &out )
+{
+	std::ostringstream ss;
+	if ( !WriteMapDoc( ss, doc ) ) {
+		return false;
+	}
+	out = ss.str();
+	return true;
 }
 
 // ---- loading -------------------------------------------------------------
@@ -478,4 +497,70 @@ bool WriteCustomShader( const std::string &scriptsDir, std::string &err )
 	    << "custom/nodraw\n{\n\tsurfaceparm nodraw\n\tsurfaceparm nonsolid\n}\n"
 	    << "custom/clip\n{\n\tsurfaceparm nodraw\n\tsurfaceparm nonsolid\n\tsurfaceparm playerclip\n}\n";
 	return (bool)out;
+}
+
+// ---- TGA loading (preview) ------------------------------------------------
+
+bool LoadTGAFile( const std::string &path, int &w, int &h, std::vector<unsigned char> &rgba, std::string &err )
+{
+	std::ifstream in( path, std::ios::binary );
+	if ( !in ) { err = "cannot open " + path; return false; }
+	unsigned char hdr[18];
+	if ( !in.read( (char *)hdr, 18 ) ) { err = "truncated header: " + path; return false; }
+	const int idLen = hdr[0];
+	const int colorMapType = hdr[1];
+	const int imageType = hdr[2];
+	w = hdr[12] | ( hdr[13] << 8 );
+	h = hdr[14] | ( hdr[15] << 8 );
+	const int bpp = hdr[16];
+	const unsigned char desc = hdr[17];
+	if ( colorMapType != 0 ) { err = "colormapped TGA not supported: " + path; return false; }
+	if ( imageType != 2 && imageType != 10 ) { err = "unsupported TGA type " + std::to_string( imageType ) + ": " + path; return false; }
+	if ( bpp != 24 && bpp != 32 ) { err = "unsupported TGA bpp " + std::to_string( bpp ) + ": " + path; return false; }
+	if ( w <= 0 || h <= 0 ) { err = "bad TGA dimensions: " + path; return false; }
+	in.seekg( idLen, std::ios::cur );
+
+	const int bytesPP = bpp / 8;
+	const bool topOrigin = ( desc & 0x20 ) != 0;
+	const bool rightOrigin = ( desc & 0x10 ) != 0;
+	rgba.assign( (size_t)w * h * 4, 0 );
+
+	auto putPixel = [&]( size_t idx, const unsigned char *bgra ) {
+		// idx is in file order (row-major from origin corner)
+		int fx = (int)( idx % (size_t)w );
+		int fy = (int)( idx / (size_t)w );
+		int x = rightOrigin ? ( w - 1 - fx ) : fx;
+		int y = topOrigin ? fy : ( h - 1 - fy );
+		unsigned char *dst = &rgba[ ( (size_t)y * w + x ) * 4 ];
+		dst[0] = bgra[2]; dst[1] = bgra[1]; dst[2] = bgra[0];
+		dst[3] = ( bytesPP == 4 ) ? bgra[3] : 255;
+	};
+
+	const size_t total = (size_t)w * h;
+	if ( imageType == 2 ) {
+		std::vector<unsigned char> px( (size_t)bytesPP );
+		for ( size_t i = 0; i < total; i++ ) {
+			if ( !in.read( (char *)px.data(), bytesPP ) ) { err = "truncated pixel data: " + path; return false; }
+			putPixel( i, px.data() );
+		}
+	} else { // RLE
+		size_t i = 0;
+		unsigned char packetHdr;
+		std::vector<unsigned char> px( (size_t)bytesPP );
+		while ( i < total ) {
+			if ( !in.read( (char *)&packetHdr, 1 ) ) { err = "truncated RLE data: " + path; return false; }
+			const int count = ( packetHdr & 0x7F ) + 1;
+			const bool run = ( packetHdr & 0x80 ) != 0;
+			if ( !in.read( (char *)px.data(), bytesPP ) ) { err = "truncated RLE data: " + path; return false; }
+			if ( run ) {
+				for ( int k = 0; k < count && i < total; k++, i++ ) putPixel( i, px.data() );
+			} else {
+				for ( int k = 0; k < count && i < total; k++, i++ ) {
+					putPixel( i, px.data() );
+					if ( k + 1 < count && !in.read( (char *)px.data(), bytesPP ) ) { err = "truncated RLE data: " + path; return false; }
+				}
+			}
+		}
+	}
+	return true;
 }
