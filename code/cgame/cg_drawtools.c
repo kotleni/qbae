@@ -151,7 +151,7 @@ void CG_LoadHudFont( void ) {
 		fontPointSize = 256;
 	}
 
-	trap_R_RegisterFont( "res/SigmarOne-Regular.ttf", fontPointSize, &cg_hudFont );
+	trap_R_RegisterFont( "res/Roboto-Bold.ttf", fontPointSize, &cg_hudFont );
 	if ( cg_hudFont.glyphs['A'].glyph && cg_hudFont.glyphs['A'].imageHeight > 0 ) {
 		cg_hudFontLoaded = qtrue;
 		cg_hudFontScale = (float)PROP_HEIGHT / ( (float)cg_hudFont.glyphs['A'].imageHeight * cg_hudFont.glyphScale );
@@ -222,7 +222,7 @@ void CG_DrawChar( int x, int y, int width, int height, int ch ) {
 		}
 		qw = glyph->imageWidth*useScale;
 		qh = glyph->imageHeight*useScale;
-		ax = x + ( width - qw ) * 0.5f;
+		ax = x; // bearing is baked into the glyph image
 		ay = y + height - glyph->top*useScale;
 		CG_AdjustFrom640( &ax, &ay, &qw, &qh );
 		trap_R_DrawStretchPic( ax, ay, qw, qh, glyph->s, glyph->t, glyph->s2, glyph->t2, glyph->glyph );

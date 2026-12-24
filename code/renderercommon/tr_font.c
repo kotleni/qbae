@@ -379,7 +379,9 @@ static glyphInfo_t *RE_ConstructGlyphInfoSTB(unsigned char *imageOut, int *xOut,
 		}
 
 		if (bitmap && w > 0 && h > 0) {
-			padLeft = (xoff < 0) ? -xoff : 0;
+			// include the left side bearing in the glyph image so draw
+			// code can place the quad at the pen position (typeset spacing)
+			padLeft = (xoff < 0) ? -xoff : xoff;
 			pitch = w + padLeft;
 
 			glyph.pitch = pitch;
@@ -523,7 +525,7 @@ void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 		return;
 	}
 
-	Com_sprintf(name, sizeof(name), "fonts/fontImage_%u_%i.dat", Com_GenerateHashValue(fontName, strlen(fontName)), pointSize);
+	Com_sprintf(name, sizeof(name), "fonts/f%u_%i_v2.dat", Com_GenerateHashValue(fontName, strlen(fontName)), pointSize);
 	for (i = 0; i < registeredFontCount; i++) {
 		if (Q_stricmp(name, registeredFont[i].name) == 0) {
 			Com_Memcpy(font, &registeredFont[i], sizeof(fontInfo_t));
@@ -641,7 +643,7 @@ void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 				imageBuff[left++] = ((float)out[k] * max);
 			}
 
-			Com_sprintf (name, sizeof(name), "fonts/fontImage_%u_%i_%i.tga", Com_GenerateHashValue(fontName, strlen(fontName)), imageNumber++, pointSize);
+			Com_sprintf (name, sizeof(name), "fonts/f%u_%i_%i_v2.tga", Com_GenerateHashValue(fontName, strlen(fontName)), imageNumber++, pointSize);
 			WriteTGA(name, imageBuff, 256, 256);
 			h = RE_RegisterShaderNoMip(name);
 			for (j = lastStart; j < i; j++) {
@@ -671,7 +673,7 @@ void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 	font->glyphScale = glyphScale;
 	Com_Memcpy(&registeredFont[registeredFontCount++], font, sizeof(fontInfo_t));
 
-	ri.FS_WriteFile(va("fonts/fontImage_%u_%i.dat", Com_GenerateHashValue(fontName, strlen(fontName)), pointSize), font, sizeof(fontInfo_t));
+	ri.FS_WriteFile(va("fonts/f%u_%i_v2.dat", Com_GenerateHashValue(fontName, strlen(fontName)), pointSize), font, sizeof(fontInfo_t));
 
 	ri.Free(out);
 
@@ -761,7 +763,7 @@ void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 				imageBuff[left++] = ((float)out[k] * max);
 			}
 
-			Com_sprintf (name, sizeof(name), "fonts/fontImage_%u_%i_%i.tga", Com_GenerateHashValue(fontName, strlen(fontName)), imageNumber++, pointSize);
+			Com_sprintf (name, sizeof(name), "fonts/f%u_%i_%i_v2.tga", Com_GenerateHashValue(fontName, strlen(fontName)), imageNumber++, pointSize);
 			if (r_saveFontData->integer) { 
 				WriteTGA(name, imageBuff, 256, 256);
 			}
@@ -797,7 +799,7 @@ void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 	Com_Memcpy(&registeredFont[registeredFontCount++], font, sizeof(fontInfo_t));
 
 	if (r_saveFontData->integer) {
-		ri.FS_WriteFile(va("fonts/fontImage_%u_%i.dat", Com_GenerateHashValue(fontName, strlen(fontName)), pointSize), font, sizeof(fontInfo_t));
+		ri.FS_WriteFile(va("fonts/f%u_%i_v2.dat", Com_GenerateHashValue(fontName, strlen(fontName)), pointSize), font, sizeof(fontInfo_t));
 	}
 
 	ri.Free(out);

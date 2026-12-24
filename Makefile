@@ -664,7 +664,7 @@ endif
 TARGET_CGAME = baseq3/cgame$(MODARCH).$(SHLIBEXT)
 TARGET_GAME  = baseq3/qagame$(MODARCH).$(SHLIBEXT)
 TARGET_UI    = baseq3/ui$(MODARCH).$(SHLIBEXT)
-TARGET_FONT  = baseq3/res/SigmarOne-Regular.ttf
+TARGET_FONT  = baseq3/res/Roboto-Bold.ttf
 
 CGAME_SRCS = \
   $(MOUNT_DIR)/cgame/cg_main.c $(MOUNT_DIR)/cgame/cg_syscalls.c \
@@ -1384,7 +1384,7 @@ $(B)/$(TARGET_UI): $(UI_SRCS)
 	$(echo_cmd) "LD $@"
 	$(Q)$(CC) $(filter-out -MMD,$(CFLAGS)) -DUI $(MODINCLUDES) $(SHLIBCFLAGS) -shared -o $@ $(UI_SRCS) -lm
 
-$(B)/$(TARGET_FONT): res/SigmarOne-Regular.ttf
+$(B)/$(TARGET_FONT): res/Roboto-Bold.ttf
 	$(echo_cmd) "CP $@"
 	@$(MKDIR) $(dir $@)
 	@cp $< $@

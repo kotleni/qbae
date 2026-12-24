@@ -1762,7 +1762,7 @@ void Menu_Cache( void )
 		} else if ( fontPointSize > 256 ) {
 			fontPointSize = 256;
 		}
-		trap_R_RegisterFont( "res/SigmarOne-Regular.ttf", fontPointSize, &uis.font );
+		trap_R_RegisterFont( "res/Roboto-Bold.ttf", fontPointSize, &uis.font );
 	}
 	if ( uis.font.glyphs['A'].glyph && uis.font.glyphs['A'].imageHeight > 0 ) {
 		uis.useFont = qtrue;

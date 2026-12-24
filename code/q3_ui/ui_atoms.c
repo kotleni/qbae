@@ -366,7 +366,9 @@ static void UI_DrawBannerString2( int x, int y, const char* str, vec4_t color )
 					glyph->imageWidth*useScale*uis.xscale, glyph->imageHeight*useScale*uis.yscale,
 					glyph->s, glyph->t, glyph->s2, glyph->t2, glyph->glyph );
 			}
-			ax += ( glyph->xSkip*useScale + PROPB_GAP_WIDTH ) * uis.xscale;
+			// TTF advance already includes side bearings; the atlas
+			// PROPB_GAP_WIDTH tracking would double-space the letters
+			ax += glyph->xSkip*useScale * uis.xscale;
 			fs++;
 		}
 		trap_R_SetColor( NULL );
@@ -412,7 +414,7 @@ void UI_DrawBannerString( int x, int y, const char* str, int style, vec4_t color
 		while ( *s ) {
 			glyphInfo_t *glyph = &uis.font.glyphs[(unsigned char)*s & 255];
 
-			width += glyph->xSkip * useScale + PROPB_GAP_WIDTH;
+			width += glyph->xSkip * useScale;
 			s++;
 		}
 	} else {
@@ -427,9 +429,7 @@ void UI_DrawBannerString( int x, int y, const char* str, int style, vec4_t color
 			s++;
 		}
 	}
-	if ( uis.useFont ) {
-		width -= PROPB_GAP_WIDTH;
-	} else {
+	if ( !uis.useFont ) {
 		width = ( width - PROPB_GAP_WIDTH ) * uis.textScale;
 	}
 
@@ -475,11 +475,11 @@ int UI_ProportionalStringWidth( const char* str ) {
 				continue;
 			}
 			glyph = &uis.font.glyphs[(unsigned char)*fs & 255];
+			// TTF advance already includes side bearings (see draw path)
 			fwidth += glyph->xSkip * uis.font.glyphScale * uis.fontScale * uis.textScale;
-			fwidth += PROP_GAP_WIDTH;
 			fs++;
 		}
-		return (int)( fwidth - PROP_GAP_WIDTH );
+		return (int)fwidth;
 	}
 
 	s = str;
@@ -534,7 +534,8 @@ static void UI_DrawProportionalString2( int x, int y, const char* str, vec4_t co
 					glyph->imageWidth*useScale*uis.xscale, glyph->imageHeight*useScale*uis.yscale,
 					glyph->s, glyph->t, glyph->s2, glyph->t2, glyph->glyph );
 			}
-			ax += ( glyph->xSkip*useScale + PROP_GAP_WIDTH*sizeScale ) * uis.xscale;
+			// TTF advance already includes side bearings; no atlas gap
+			ax += glyph->xSkip*useScale * uis.xscale;
 			fs++;
 		}
 		trap_R_SetColor( NULL );
@@ -772,7 +773,7 @@ static void UI_DrawString2( int x, int y, const char* str, vec4_t color, int cha
 					qh *= fit;
 					qy = ay + charh*uis.yscale - glyph->top*useScale*uis.yscale;
 				}
-				qx = ax + ( aw - qw ) * 0.5f;
+				qx = ax; // bearing is baked into the glyph image
 				trap_R_DrawStretchPic( qx, qy, qw, qh,
 					glyph->s, glyph->t, glyph->s2, glyph->t2, glyph->glyph );
 			}

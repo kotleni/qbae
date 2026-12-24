@@ -270,7 +270,7 @@ static void CG_DrawField (int x, int y, int width, int value, float scale) {
 			}
 			qw = glyph->imageWidth*useScale;
 			qh = glyph->imageHeight*useScale;
-			qx = x + ( CHAR_WIDTH*scale - qw ) * 0.5f;
+			qx = x; // bearing is baked into the glyph image
 			qy = y + CHAR_HEIGHT*scale - glyph->top*useScale;
 			if ( glyph->imageWidth ) {
 				CG_AdjustFrom640( &qx, &qy, &qw, &qh );
