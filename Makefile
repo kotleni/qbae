@@ -645,16 +645,97 @@ TARGET_RENDV = $(RENDERER_PREFIX)_vulkan_$(SHLIBNAME)
 
 TARGET_SERVER = $(DNAME)$(ARCHEXT)$(BINEXT)
 
+# native gamecode modules (ioquake3 game/cgame/q3_ui, built in-tree;
+# the engine looks them up as <name><ARCH_STRING><SHLIBEXT> in the gamedir)
+ifeq ($(PLATFORM),darwin)
+  ifeq ($(ARCH),aarch64)
+    MODARCH = arm64
+  else
+    MODARCH = $(ARCH)
+  endif
+else
+  MODARCH = $(ARCH)
+endif
+
+TARGET_CGAME = baseq3/cgame$(MODARCH).$(SHLIBEXT)
+TARGET_GAME  = baseq3/qagame$(MODARCH).$(SHLIBEXT)
+TARGET_UI    = baseq3/ui$(MODARCH).$(SHLIBEXT)
+
+CGAME_SRCS = \
+  $(MOUNT_DIR)/cgame/cg_main.c $(MOUNT_DIR)/cgame/cg_syscalls.c \
+  $(MOUNT_DIR)/cgame/cg_consolecmds.c $(MOUNT_DIR)/cgame/cg_draw.c \
+  $(MOUNT_DIR)/cgame/cg_drawtools.c $(MOUNT_DIR)/cgame/cg_effects.c \
+  $(MOUNT_DIR)/cgame/cg_ents.c $(MOUNT_DIR)/cgame/cg_event.c \
+  $(MOUNT_DIR)/cgame/cg_info.c $(MOUNT_DIR)/cgame/cg_localents.c \
+  $(MOUNT_DIR)/cgame/cg_marks.c $(MOUNT_DIR)/cgame/cg_particles.c \
+  $(MOUNT_DIR)/cgame/cg_players.c $(MOUNT_DIR)/cgame/cg_playerstate.c \
+  $(MOUNT_DIR)/cgame/cg_predict.c $(MOUNT_DIR)/cgame/cg_scoreboard.c \
+  $(MOUNT_DIR)/cgame/cg_servercmds.c $(MOUNT_DIR)/cgame/cg_snapshot.c \
+  $(MOUNT_DIR)/cgame/cg_view.c $(MOUNT_DIR)/cgame/cg_weapons.c \
+  $(MOUNT_DIR)/game/bg_misc.c $(MOUNT_DIR)/game/bg_pmove.c \
+  $(MOUNT_DIR)/game/bg_slidemove.c $(MOUNT_DIR)/game/bg_lib.c \
+  $(CMDIR)/q_math.c $(CMDIR)/q_shared.c
+
+GAME_SRCS = \
+  $(MOUNT_DIR)/game/g_main.c $(MOUNT_DIR)/game/g_syscalls.c \
+  $(MOUNT_DIR)/game/ai_chat.c $(MOUNT_DIR)/game/ai_cmd.c \
+  $(MOUNT_DIR)/game/ai_dmnet.c $(MOUNT_DIR)/game/ai_dmq3.c \
+  $(MOUNT_DIR)/game/ai_main.c $(MOUNT_DIR)/game/ai_team.c \
+  $(MOUNT_DIR)/game/ai_vcmd.c $(MOUNT_DIR)/game/bg_misc.c \
+  $(MOUNT_DIR)/game/bg_pmove.c $(MOUNT_DIR)/game/bg_slidemove.c \
+  $(MOUNT_DIR)/game/bg_lib.c $(MOUNT_DIR)/game/g_active.c \
+  $(MOUNT_DIR)/game/g_arenas.c $(MOUNT_DIR)/game/g_bot.c \
+  $(MOUNT_DIR)/game/g_client.c $(MOUNT_DIR)/game/g_cmds.c \
+  $(MOUNT_DIR)/game/g_combat.c $(MOUNT_DIR)/game/g_items.c \
+  $(MOUNT_DIR)/game/g_mem.c $(MOUNT_DIR)/game/g_misc.c \
+  $(MOUNT_DIR)/game/g_missile.c $(MOUNT_DIR)/game/g_mover.c \
+  $(MOUNT_DIR)/game/g_session.c $(MOUNT_DIR)/game/g_spawn.c \
+  $(MOUNT_DIR)/game/g_svcmds.c $(MOUNT_DIR)/game/g_target.c \
+  $(MOUNT_DIR)/game/g_team.c $(MOUNT_DIR)/game/g_trigger.c \
+  $(MOUNT_DIR)/game/g_utils.c $(MOUNT_DIR)/game/g_weapon.c \
+  $(CMDIR)/q_math.c $(CMDIR)/q_shared.c
+
+UI_SRCS = \
+  $(MOUNT_DIR)/q3_ui/ui_main.c $(MOUNT_DIR)/q3_ui/ui_syscalls.c \
+  $(MOUNT_DIR)/q3_ui/ui_addbots.c $(MOUNT_DIR)/q3_ui/ui_atoms.c \
+  $(MOUNT_DIR)/q3_ui/ui_cdkey.c $(MOUNT_DIR)/q3_ui/ui_cinematics.c \
+  $(MOUNT_DIR)/q3_ui/ui_confirm.c $(MOUNT_DIR)/q3_ui/ui_connect.c \
+  $(MOUNT_DIR)/q3_ui/ui_controls2.c $(MOUNT_DIR)/q3_ui/ui_credits.c \
+  $(MOUNT_DIR)/q3_ui/ui_demo2.c $(MOUNT_DIR)/q3_ui/ui_display.c \
+  $(MOUNT_DIR)/q3_ui/ui_gameinfo.c $(MOUNT_DIR)/q3_ui/ui_ingame.c \
+  $(MOUNT_DIR)/q3_ui/ui_loadconfig.c $(MOUNT_DIR)/q3_ui/ui_menu.c \
+  $(MOUNT_DIR)/q3_ui/ui_mfield.c $(MOUNT_DIR)/q3_ui/ui_mods.c \
+  $(MOUNT_DIR)/q3_ui/ui_network.c $(MOUNT_DIR)/q3_ui/ui_options.c \
+  $(MOUNT_DIR)/q3_ui/ui_playermodel.c $(MOUNT_DIR)/q3_ui/ui_players.c \
+  $(MOUNT_DIR)/q3_ui/ui_playersettings.c $(MOUNT_DIR)/q3_ui/ui_preferences.c \
+  $(MOUNT_DIR)/q3_ui/ui_qmenu.c $(MOUNT_DIR)/q3_ui/ui_removebots.c \
+  $(MOUNT_DIR)/q3_ui/ui_saveconfig.c $(MOUNT_DIR)/q3_ui/ui_serverinfo.c \
+  $(MOUNT_DIR)/q3_ui/ui_servers2.c $(MOUNT_DIR)/q3_ui/ui_setup.c \
+  $(MOUNT_DIR)/q3_ui/ui_sound.c $(MOUNT_DIR)/q3_ui/ui_sparena.c \
+  $(MOUNT_DIR)/q3_ui/ui_specifyserver.c $(MOUNT_DIR)/q3_ui/ui_splevel.c \
+  $(MOUNT_DIR)/q3_ui/ui_sppostgame.c $(MOUNT_DIR)/q3_ui/ui_spskill.c \
+  $(MOUNT_DIR)/q3_ui/ui_startserver.c $(MOUNT_DIR)/q3_ui/ui_team.c \
+  $(MOUNT_DIR)/q3_ui/ui_teamorders.c $(MOUNT_DIR)/q3_ui/ui_video.c \
+  $(MOUNT_DIR)/game/bg_misc.c $(MOUNT_DIR)/game/bg_lib.c \
+  $(CMDIR)/q_math.c $(CMDIR)/q_shared.c
+
+MODINCLUDES = -I$(MOUNT_DIR)/cgame -I$(MOUNT_DIR)/game -I$(CMDIR) \
+  -I$(MOUNT_DIR)/client -I$(MOUNT_DIR)/ui -I$(MOUNT_DIR)/q3_ui \
+  -I$(MOUNT_DIR)/renderercommon -I$(MOUNT_DIR)/botlib
+
 STRINGIFY = $(B)/rend2/stringify$(BINEXT)
 
 TARGETS =
 
 ifneq ($(BUILD_SERVER),0)
   TARGETS += $(B)/$(TARGET_SERVER)
+  TARGETS += $(B)/$(TARGET_GAME)
 endif
 
 ifneq ($(BUILD_CLIENT),0)
   TARGETS += $(B)/$(TARGET_CLIENT)
+  TARGETS += $(B)/$(TARGET_CGAME)
+  TARGETS += $(B)/$(TARGET_UI)
   ifneq ($(USE_RENDERER_DLOPEN),0)
     ifeq ($(USE_OPENGL),1)
       TARGETS += $(B)/$(TARGET_REND1)
@@ -812,6 +893,7 @@ endif
 	@if [ ! -d $(B)/rendv ];then $(MKDIR) $(B)/rendv;fi
 ifneq ($(BUILD_SERVER),0)
 	@if [ ! -d $(B)/ded ];then $(MKDIR) $(B)/ded/qvm;fi
+	@if [ ! -d $(B)/baseq3 ];then $(MKDIR) $(B)/baseq3;fi
 endif
 
 #############################################################################
@@ -1280,6 +1362,21 @@ endif # !MINGW
 $(B)/$(TARGET_CLIENT): $(Q3OBJ)
 	$(echo_cmd) "LD $@"
 	$(Q)$(CC) -o $@ $(Q3OBJ) $(CLIENT_LDFLAGS) $(LDFLAGS)
+
+# native gamecode modules (drop-in replacement for the pk3 QVMs;
+# engine prefers them via vm_game/vm_cgame/vm_ui = 0)
+
+$(B)/$(TARGET_CGAME): $(CGAME_SRCS)
+	$(echo_cmd) "LD $@"
+	$(Q)$(CC) $(filter-out -MMD,$(CFLAGS)) -DCGAME $(MODINCLUDES) $(SHLIBCFLAGS) -shared -o $@ $(CGAME_SRCS) -lm
+
+$(B)/$(TARGET_GAME): $(GAME_SRCS)
+	$(echo_cmd) "LD $@"
+	$(Q)$(CC) $(filter-out -MMD,$(CFLAGS)) -DQAGAME $(MODINCLUDES) $(SHLIBCFLAGS) -shared -o $@ $(GAME_SRCS) -lm
+
+$(B)/$(TARGET_UI): $(UI_SRCS)
+	$(echo_cmd) "LD $@"
+	$(Q)$(CC) $(filter-out -MMD,$(CFLAGS)) -DUI $(MODINCLUDES) $(SHLIBCFLAGS) -shared -o $@ $(UI_SRCS) -lm
 
 # modular renderers
 

@@ -122,6 +122,24 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define FORMAT_PRINTF(x, y) /* nothing */
 #endif
 
+// compatibility aliases used by ioquake3 gamecode
+#ifndef Q_PRINTF_FUNC
+#if defined(__GNUC__) || defined(__clang__)
+#define Q_PRINTF_FUNC(x, y) __attribute__((format (printf, x, y)))
+#else
+#define Q_PRINTF_FUNC(x, y) /* nothing */
+#endif
+#endif
+#ifndef Q_NO_RETURN
+#define Q_NO_RETURN NORETURN
+#endif
+#ifndef COM_TRAP_GETVALUE
+#define COM_TRAP_GETVALUE 700
+#endif
+#ifndef PRODUCT_DATE
+#  define PRODUCT_DATE __DATE__
+#endif
+
 /**********************************************************************
   VM Considerations
 

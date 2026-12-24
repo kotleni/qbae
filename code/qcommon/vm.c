@@ -287,10 +287,12 @@ VM_Init
 */
 void VM_Init( void ) {
 #ifndef DEDICATED
-	Cvar_Get( "vm_ui", "2", CVAR_ARCHIVE | CVAR_PROTECTED );	// !@# SHIP WITH SET TO 2
-	Cvar_Get( "vm_cgame", "2", CVAR_ARCHIVE | CVAR_PROTECTED );	// !@# SHIP WITH SET TO 2
+	// native gamecode modules (cgame/ui/game) are built in-tree and
+	// preferred; QVMs are still used on pure servers (see VM_Create callers)
+	Cvar_Get( "vm_ui", "0", CVAR_ARCHIVE | CVAR_PROTECTED );
+	Cvar_Get( "vm_cgame", "0", CVAR_ARCHIVE | CVAR_PROTECTED );
 #endif
-	Cvar_Get( "vm_game", "2", CVAR_ARCHIVE | CVAR_PROTECTED );	// !@# SHIP WITH SET TO 2
+	Cvar_Get( "vm_game", "0", CVAR_ARCHIVE | CVAR_PROTECTED );
 
 	Cmd_AddCommand( "vmprofile", VM_VmProfile_f );
 	Cmd_AddCommand( "vminfo", VM_VmInfo_f );
