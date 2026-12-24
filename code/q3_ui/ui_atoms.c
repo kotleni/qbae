@@ -352,7 +352,7 @@ static void UI_DrawBannerString2( int x, int y, const char* str, vec4_t color )
 	trap_R_SetColor( color );
 	
 	ax = x * uis.xscale + uis.bias;
-	ay = y * uis.yscale;
+	ay = y * uis.yscale + uis.ybias;
 
 	if ( uis.useFont ) {
 		float useScale = uis.font.glyphScale * uis.fontScale * ( (float)PROPB_HEIGHT / (float)PROP_HEIGHT );
@@ -511,7 +511,7 @@ static void UI_DrawProportionalString2( int x, int y, const char* str, vec4_t co
 	trap_R_SetColor( color );
 	
 	ax = x * uis.xscale + uis.bias;
-	ay = y * uis.yscale;
+	ay = y * uis.yscale + uis.ybias;
 
 	if ( uis.useFont ) {
 		float useScale = sizeScale * uis.font.glyphScale * uis.fontScale;
@@ -730,7 +730,7 @@ static void UI_DrawString2( int x, int y, const char* str, vec4_t color, int cha
 	trap_R_SetColor( color );
 	
 	ax = x * uis.xscale + uis.bias;
-	ay = y * uis.yscale;
+	ay = y * uis.yscale + uis.ybias;
 	aw = charw * uis.xscale;
 	ah = charh * uis.yscale;
 
@@ -1199,6 +1199,24 @@ void UI_Init( void ) {
 		uis.bias = 0;
 	}
 
+	// apply new_ui_scale (default 0.5): shrink the virtualized
+	// 640x480 area and center it on screen
+	{
+		float uiScale = ui_newUiScale.value;
+
+		if ( uiScale <= 0 ) {
+			uiScale = 1.0f;
+		} else if ( uiScale < 0.1f ) {
+			uiScale = 0.1f;
+		} else if ( uiScale > 2.0f ) {
+			uiScale = 2.0f;
+		}
+		uis.xscale *= uiScale;
+		uis.yscale *= uiScale;
+		uis.bias = 0.5 * ( uis.glconfig.vidWidth - 640 * uis.xscale );
+		uis.ybias = 0.5 * ( uis.glconfig.vidHeight - 480 * uis.yscale );
+	}
+
 	// initialize the menu system
 	Menu_Cache();
 
@@ -1216,7 +1234,7 @@ Adjusted for resolution and screen aspect ratio
 void UI_AdjustFrom640( float *x, float *y, float *w, float *h ) {
 	// expect valid pointers
 	*x = *x * uis.xscale + uis.bias;
-	*y *= uis.yscale;
+	*y = *y * uis.yscale + uis.ybias;
 	*w *= uis.xscale;
 	*h *= uis.yscale;
 }

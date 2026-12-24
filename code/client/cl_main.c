@@ -4013,6 +4013,7 @@ void CL_Init( void ) {
 	// the native cgame registers the same names and syncs from these
 	Cvar_Get( "new_weapon_fov", "0", CVAR_ARCHIVE );
 	Cvar_Get( "new_hud_scale", "0", CVAR_ARCHIVE );
+	Cvar_Get( "new_ui_scale", "0.5", CVAR_ARCHIVE );
 
 	// userinfo
 	Cvar_Get ("name", "UnnamedPlayer", CVAR_USERINFO | CVAR_ARCHIVE_ND );

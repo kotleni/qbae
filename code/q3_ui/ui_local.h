@@ -92,6 +92,7 @@ extern vmCvar_t	ui_server16;
 
 extern vmCvar_t	ui_cdkey;
 extern vmCvar_t	ui_cdkeychecked;
+extern vmCvar_t	ui_newUiScale;
 extern vmCvar_t	ui_ioq3;
 
 
@@ -560,6 +561,7 @@ typedef struct {
 	float				xscale;
 	float				yscale;
 	float				bias;
+	float				ybias;
 	qboolean			demoversion;
 	qboolean			firstdraw;
 } uiStatic_t;
