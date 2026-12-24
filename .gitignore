@@ -5,3 +5,7 @@ output/
 *.user
 cmake-*
 .idea
+
+# level editor runtime artifacts
+imgui.ini
+bspc.log

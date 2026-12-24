@@ -290,12 +290,13 @@ void CG_DrawStringExt( int x, int y, const char *string, const float *setColor,
 				float qw = glyph->imageWidth*useScale;
 				float qh = glyph->imageHeight*useScale;
 				float ax = xx + 2, ay = y + 2 + charHeight - glyph->top*useScale;
+				float adv = ( qw > (float)charWidth ) ? qw : charWidth;
 
 				if ( glyph->imageWidth ) {
 					CG_AdjustFrom640( &ax, &ay, &qw, &qh );
 					trap_R_DrawStretchPic( ax, ay, qw, qh, glyph->s, glyph->t, glyph->s2, glyph->t2, glyph->glyph );
 				}
-				xx += ( qw > (float)charWidth ) ? qw : charWidth;
+				xx += adv;
 			} else {
 				CG_DrawChar( (int)(xx + 2), y + 2, charWidth, charHeight, *s );
 				xx += charWidth;
@@ -326,12 +327,13 @@ void CG_DrawStringExt( int x, int y, const char *string, const float *setColor,
 			float qw = glyph->imageWidth*useScale;
 			float qh = glyph->imageHeight*useScale;
 			float ax = xx, ay = y + charHeight - glyph->top*useScale;
+			float adv = ( qw > (float)charWidth ) ? qw : charWidth;
 
 			if ( glyph->imageWidth ) {
 				CG_AdjustFrom640( &ax, &ay, &qw, &qh );
 				trap_R_DrawStretchPic( ax, ay, qw, qh, glyph->s, glyph->t, glyph->s2, glyph->t2, glyph->glyph );
 			}
-			xx += ( qw > (float)charWidth ) ? qw : charWidth;
+			xx += adv;
 		} else {
 			CG_DrawChar( (int)xx, y, charWidth, charHeight, *s );
 			xx += charWidth;
