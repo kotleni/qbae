@@ -562,6 +562,7 @@ typedef struct {
 	float				yscale;
 	float				bias;
 	float				ybias;
+	float				textScale;
 	qboolean			demoversion;
 	qboolean			firstdraw;
 } uiStatic_t;

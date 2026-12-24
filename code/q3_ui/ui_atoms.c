@@ -355,7 +355,7 @@ static void UI_DrawBannerString2( int x, int y, const char* str, vec4_t color )
 	ay = y * uis.yscale + uis.ybias;
 
 	if ( uis.useFont ) {
-		float useScale = uis.font.glyphScale * uis.fontScale * ( (float)PROPB_HEIGHT / (float)PROP_HEIGHT );
+		float useScale = uis.font.glyphScale * uis.fontScale * ( (float)PROPB_HEIGHT / (float)PROP_HEIGHT ) * uis.textScale;
 		const char *fs = str;
 
 		while ( *fs ) {
@@ -378,7 +378,7 @@ static void UI_DrawBannerString2( int x, int y, const char* str, vec4_t color )
 	{
 		ch = *s & 127;
 		if ( ch == ' ' ) {
-			ax += ((float)PROPB_SPACE_WIDTH + (float)PROPB_GAP_WIDTH)* uis.xscale;
+			ax += ((float)PROPB_SPACE_WIDTH + (float)PROPB_GAP_WIDTH) * uis.xscale * uis.textScale;
 		}
 		else if ( ch >= 'A' && ch <= 'Z' ) {
 			ch -= 'A';
@@ -386,10 +386,10 @@ static void UI_DrawBannerString2( int x, int y, const char* str, vec4_t color )
 			frow = (float)propMapB[ch][1] / 256.0f;
 			fwidth = (float)propMapB[ch][2] / 256.0f;
 			fheight = (float)PROPB_HEIGHT / 256.0f;
-			aw = (float)propMapB[ch][2] * uis.xscale;
-			ah = (float)PROPB_HEIGHT * uis.yscale;
+			aw = (float)propMapB[ch][2] * uis.xscale * uis.textScale;
+			ah = (float)PROPB_HEIGHT * uis.yscale * uis.textScale;
 			trap_R_DrawStretchPic( ax, ay, aw, ah, fcol, frow, fcol+fwidth, frow+fheight, uis.charsetPropB );
-			ax += (aw + (float)PROPB_GAP_WIDTH * uis.xscale);
+			ax += aw + (float)PROPB_GAP_WIDTH * uis.xscale * uis.textScale;
 		}
 		s++;
 	}
@@ -407,7 +407,7 @@ void UI_DrawBannerString( int x, int y, const char* str, int style, vec4_t color
 	s = str;
 	width = 0;
 	if ( uis.useFont ) {
-		float useScale = uis.font.glyphScale * uis.fontScale * ( (float)PROPB_HEIGHT / (float)PROP_HEIGHT );
+		float useScale = uis.font.glyphScale * uis.fontScale * ( (float)PROPB_HEIGHT / (float)PROP_HEIGHT ) * uis.textScale;
 
 		while ( *s ) {
 			glyphInfo_t *glyph = &uis.font.glyphs[(unsigned char)*s & 255];
@@ -427,7 +427,11 @@ void UI_DrawBannerString( int x, int y, const char* str, int style, vec4_t color
 			s++;
 		}
 	}
-	width -= PROPB_GAP_WIDTH;
+	if ( uis.useFont ) {
+		width -= PROPB_GAP_WIDTH;
+	} else {
+		width = ( width - PROPB_GAP_WIDTH ) * uis.textScale;
+	}
 
 	switch( style & UI_FORMATMASK ) {
 		case UI_CENTER:
@@ -471,7 +475,7 @@ int UI_ProportionalStringWidth( const char* str ) {
 				continue;
 			}
 			glyph = &uis.font.glyphs[(unsigned char)*fs & 255];
-			fwidth += glyph->xSkip * uis.font.glyphScale * uis.fontScale;
+			fwidth += glyph->xSkip * uis.font.glyphScale * uis.fontScale * uis.textScale;
 			fwidth += PROP_GAP_WIDTH;
 			fs++;
 		}
@@ -491,7 +495,7 @@ int UI_ProportionalStringWidth( const char* str ) {
 	}
 
 	width -= PROP_GAP_WIDTH;
-	return width;
+	return width * uis.textScale;
 }
 
 static void UI_DrawProportionalString2( int x, int y, const char* str, vec4_t color, float sizeScale, qhandle_t charset )
@@ -514,7 +518,7 @@ static void UI_DrawProportionalString2( int x, int y, const char* str, vec4_t co
 	ay = y * uis.yscale + uis.ybias;
 
 	if ( uis.useFont ) {
-		float useScale = sizeScale * uis.font.glyphScale * uis.fontScale;
+		float useScale = sizeScale * uis.font.glyphScale * uis.fontScale * uis.textScale;
 		const char *fs = str;
 
 		while ( *fs ) {
@@ -542,19 +546,19 @@ static void UI_DrawProportionalString2( int x, int y, const char* str, vec4_t co
 	{
 		ch = *s & 127;
 		if ( ch == ' ' ) {
-			aw = (float)PROP_SPACE_WIDTH * uis.xscale * sizeScale;
+			aw = (float)PROP_SPACE_WIDTH * uis.xscale * sizeScale * uis.textScale;
 		}
 		else if ( propMap[ch][2] != -1 ) {
 			fcol = (float)propMap[ch][0] / 256.0f;
 			frow = (float)propMap[ch][1] / 256.0f;
 			fwidth = (float)propMap[ch][2] / 256.0f;
 			fheight = (float)PROP_HEIGHT / 256.0f;
-			aw = (float)propMap[ch][2] * uis.xscale * sizeScale;
-			ah = (float)PROP_HEIGHT * uis.yscale * sizeScale;
+			aw = (float)propMap[ch][2] * uis.xscale * sizeScale * uis.textScale;
+			ah = (float)PROP_HEIGHT * uis.yscale * sizeScale * uis.textScale;
 			trap_R_DrawStretchPic( ax, ay, aw, ah, fcol, frow, fcol+fwidth, frow+fheight, charset );
 		}
 
-		ax += (aw + (float)PROP_GAP_WIDTH * uis.xscale * sizeScale);
+		ax += aw + (float)PROP_GAP_WIDTH * uis.xscale * sizeScale * uis.textScale;
 		s++;
 	}
 
@@ -709,7 +713,7 @@ void UI_DrawProportionalString_AutoWrapped( int x, int y, int xmax, int ystep, c
 UI_DrawString2
 =================
 */
-static void UI_DrawString2( int x, int y, const char* str, vec4_t color, int charw, int charh, float fontMul )
+static void UI_DrawString2( int x, int y, const char* str, vec4_t color, int charw, int charh )
 {
 	const char* s;
 	char	ch;
@@ -752,25 +756,32 @@ static void UI_DrawString2( int x, int y, const char* str, vec4_t color, int cha
 		ch = *s & 255;
 		if ( uis.useFont ) {
 			glyphInfo_t *glyph = &uis.font.glyphs[ch & 255];
-			float useScale = ( (float)charh / (float)PROP_HEIGHT ) * uis.fontScale * uis.font.glyphScale * fontMul;
-			float glyphW = glyph->imageWidth*useScale*uis.xscale;
+			float useScale = ( (float)charh / (float)PROP_HEIGHT ) * uis.fontScale * uis.font.glyphScale * uis.textScale;
 
 			if ( ch != ' ' && glyph->imageWidth ) {
-				trap_R_DrawStretchPic( ax, ay + charh*uis.yscale - glyph->top*useScale*uis.yscale,
-					glyphW, glyph->imageHeight*useScale*uis.yscale,
+				float qw = glyph->imageWidth*useScale*uis.xscale;
+				float qh = glyph->imageHeight*useScale*uis.yscale;
+				float qx = ax, qy = ay + charh*uis.yscale - glyph->top*useScale*uis.yscale;
+
+				// fit the glyph uniformly into the monospace cell by advance:
+				// no distortion, advance stays the layout cell width
+				if ( glyph->xSkip > 0 && glyph->xSkip*useScale > (float)charw ) {
+					float fit = (float)charw / ( glyph->xSkip*useScale );
+					useScale *= fit;
+					qw *= fit;
+					qh *= fit;
+					qy = ay + charh*uis.yscale - glyph->top*useScale*uis.yscale;
+				}
+				qx = ax + ( aw - qw ) * 0.5f;
+				trap_R_DrawStretchPic( qx, qy, qw, qh,
 					glyph->s, glyph->t, glyph->s2, glyph->t2, glyph->glyph );
 			}
-			// proportional glyphs can be wider than the monospace cell:
-			// advance by the glyph width instead of squishing/overlapping
-			ax += ( glyphW > aw ) ? glyphW : aw;
-			s++;
-			continue;
 		}
 		else if (ch != ' ')
 		{
 			frow = (ch>>4)*0.0625;
 			fcol = (ch&15)*0.0625;
-			trap_R_DrawStretchPic( ax, ay, aw, ah, fcol, frow, fcol + 0.0625, frow + 0.0625, uis.charset );
+			trap_R_DrawStretchPic( ax + ( aw - aw*uis.textScale ) * 0.5f, ay + ah - ah*uis.textScale, aw*uis.textScale, ah*uis.textScale, fcol, frow, fcol + 0.0625, frow + 0.0625, uis.charset );
 		}
 
 		ax += aw;
@@ -790,7 +801,6 @@ void UI_DrawString( int x, int y, const char* str, int style, vec4_t color )
 	int		len;
 	int		charw;
 	int		charh;
-	float		fontMul;
 	vec4_t	newcolor;
 	vec4_t	lowlight;
 	float	*drawcolor;
@@ -831,36 +841,21 @@ void UI_DrawString( int x, int y, const char* str, int style, vec4_t color )
 	else
 		drawcolor = color;
 
-	fontMul = 1.0f;
 	if ( uis.useFont ) {
-		// width must match the per-glyph advance used in UI_DrawString2;
-		// if the proportional glyphs are wider than the monospace measure,
-		// shrink them uniformly to fit (fontMul) so aligned text keeps
-		// its stock layout instead of running into neighboring columns
+		// monospace advance is the layout cell width (glyphs fit into
+		// it in UI_DrawString2), so alignment width is visible chars * charw
 		const char *fs = str;
-		float useScale = ( (float)charh / (float)PROP_HEIGHT ) * uis.fontScale * uis.font.glyphScale;
-		float fwidth = 0;
 		int nchars = 0;
 
 		while ( *fs ) {
-			glyphInfo_t *glyph;
-			float glyphW;
-
 			if ( Q_IsColorString( fs ) ) {
 				fs += 2;
 				continue;
 			}
-			glyph = &uis.font.glyphs[(unsigned char)*fs & 255];
-			glyphW = glyph->imageWidth * useScale;
-			fwidth += ( glyphW > charw ) ? glyphW : charw;
 			nchars++;
 			fs++;
 		}
-		if ( fwidth > (float)( nchars * charw ) && fwidth > 0 ) {
-			fontMul = (float)( nchars * charw ) / fwidth;
-			fwidth *= fontMul;
-		}
-		len = (int)fwidth;
+		len = nchars * charw;
 	} else {
 		len = strlen(str) * charw;
 	}
@@ -886,10 +881,10 @@ void UI_DrawString( int x, int y, const char* str, int style, vec4_t color )
 	{
 		dropcolor[0] = dropcolor[1] = dropcolor[2] = 0;
 		dropcolor[3] = drawcolor[3];
-		UI_DrawString2(x+2,y+2,str,dropcolor,charw,charh,fontMul);
+		UI_DrawString2(x+2,y+2,str,dropcolor,charw,charh);
 	}
 
-	UI_DrawString2(x,y,str,drawcolor,charw,charh,fontMul);
+	UI_DrawString2(x,y,str,drawcolor,charw,charh);
 }
 
 /*
@@ -1206,8 +1201,9 @@ void UI_Init( void ) {
 	uis.bias = 0;
 	uis.ybias = 0;
 
-	// apply new_ui_scale (default 0.5): shrink the virtualized
-	// 640x480 area and center it on screen
+	// new_ui_scale (default 0.5) scales TEXT only: layout fills the
+	// screen (xscale/yscale above), glyphs render at this fraction
+	// of the layout scale
 	{
 		float uiScale = ui_newUiScale.value;
 
@@ -1218,10 +1214,7 @@ void UI_Init( void ) {
 		} else if ( uiScale > 2.0f ) {
 			uiScale = 2.0f;
 		}
-		uis.xscale *= uiScale;
-		uis.yscale *= uiScale;
-		uis.bias = 0.5 * ( uis.glconfig.vidWidth - 640 * uis.xscale );
-		uis.ybias = 0.5 * ( uis.glconfig.vidHeight - 480 * uis.yscale );
+		uis.textScale = uiScale;
 	}
 
 	// initialize the menu system
