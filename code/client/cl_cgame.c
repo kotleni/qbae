@@ -875,9 +875,10 @@ void CL_InitCGame( void ) {
 
 	// load the dll or bytecode
 	interpret = Cvar_VariableIntegerValue( "vm_cgame" );
-	if ( cl_connectedToPureServer )
+	// if sv_pure is set we only allow qvms to be loaded, except on a
+	// local listen server where the native in-tree modules are preferred
+	if ( cl_connectedToPureServer && !com_sv_running->integer )
 	{
-		// if sv_pure is set we only allow qvms to be loaded
 		if ( interpret != VMI_COMPILED && interpret != VMI_BYTECODE )
 			interpret = VMI_COMPILED;
 	}

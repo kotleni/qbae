@@ -4008,6 +4008,12 @@ void CL_Init( void ) {
 
 	cl_reconnectArgs = Cvar_Get( "cl_reconnectArgs", "", CVAR_ARCHIVE_ND | CVAR_NOTABCOMPLETE );
 
+	// cgame visual cvars, pre-registered engine-side so they exist
+	// (and can be set from config/console) before the cgame VM loads;
+	// the native cgame registers the same names and syncs from these
+	Cvar_Get( "new_weapon_fov", "0", CVAR_ARCHIVE );
+	Cvar_Get( "new_hud_scale", "0", CVAR_ARCHIVE );
+
 	// userinfo
 	Cvar_Get ("name", "UnnamedPlayer", CVAR_USERINFO | CVAR_ARCHIVE_ND );
 	Cvar_Get ("rate", "25000", CVAR_USERINFO | CVAR_ARCHIVE );

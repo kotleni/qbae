@@ -203,7 +203,7 @@ Draws large numbers for status bar and powerups
 ==============
 */
 #ifndef MISSIONPACK
-static void CG_DrawField (int x, int y, int width, int value) {
+static void CG_DrawField (int x, int y, int width, int value, float scale) {
 	char	num[16], *ptr;
 	int		l;
 	int		frame;
@@ -240,7 +240,7 @@ static void CG_DrawField (int x, int y, int width, int value) {
 	l = strlen(num);
 	if (l > width)
 		l = width;
-	x += 2 + CHAR_WIDTH*(width - l);
+	x += ( 2 + CHAR_WIDTH*(width - l) ) * scale;
 
 	ptr = num;
 	while (*ptr && l)
@@ -250,8 +250,8 @@ static void CG_DrawField (int x, int y, int width, int value) {
 		else
 			frame = *ptr -'0';
 
-		CG_DrawPic( x,y, CHAR_WIDTH, CHAR_HEIGHT, cgs.media.numberShaders[frame] );
-		x += CHAR_WIDTH;
+		CG_DrawPic( x,y, CHAR_WIDTH*scale, CHAR_HEIGHT*scale, cgs.media.numberShaders[frame] );
+		x += CHAR_WIDTH*scale;
 		ptr++;
 		l--;
 	}
@@ -412,13 +412,34 @@ void CG_DrawFlagModel( float x, float y, float w, float h, int team, qboolean fo
 
 /*
 ================
+CG_NewHudScale
+
+new_hud_scale cvar: 0 = stock (1.0), > 0 = explicit scale factor
+================
+*/
+static float CG_NewHudScale( void ) {
+	float scale = cg_newHudScale.value;
+
+	if ( scale <= 0 ) {
+		return 1.0f;
+	}
+	if ( scale < 0.25f ) {
+		scale = 0.25f;
+	} else if ( scale > 4.0f ) {
+		scale = 4.0f;
+	}
+	return scale;
+}
+
+/*
+================
 CG_DrawStatusBarHead
 
 ================
 */
 #ifndef MISSIONPACK
 
-static void CG_DrawStatusBarHead( float x ) {
+static void CG_DrawStatusBarHead( float x, float scale ) {
 	vec3_t		angles;
 	float		size, stretch;
 	float		frac;
@@ -427,9 +448,9 @@ static void CG_DrawStatusBarHead( float x ) {
 
 	if ( cg.damageTime && cg.time - cg.damageTime < DAMAGE_TIME ) {
 		frac = (float)(cg.time - cg.damageTime ) / DAMAGE_TIME;
-		size = ICON_SIZE * 1.25 * ( 1.5 - frac * 0.5 );
+		size = ICON_SIZE * scale * 1.25 * ( 1.5 - frac * 0.5 );
 
-		stretch = size - ICON_SIZE * 1.25;
+		stretch = size - ICON_SIZE * scale * 1.25;
 		// kick in the direction of damage
 		x -= stretch * 0.5 + cg.damageX * stretch * 0.5;
 
@@ -452,7 +473,7 @@ static void CG_DrawStatusBarHead( float x ) {
 			cg.headEndPitch = 5 * cos( crandom()*M_PI );
 		}
 
-		size = ICON_SIZE * 1.25;
+		size = ICON_SIZE * scale * 1.25;
 	}
 
 	// if the server was frozen for a while we may have a bad head start time
@@ -477,8 +498,8 @@ CG_DrawStatusBarFlag
 ================
 */
 #ifndef MISSIONPACK
-static void CG_DrawStatusBarFlag( float x, int team ) {
-	CG_DrawFlagModel( x, 480 - ICON_SIZE, ICON_SIZE, ICON_SIZE, team, qfalse );
+static void CG_DrawStatusBarFlag( float x, int team, float scale ) {
+	CG_DrawFlagModel( x, 480 - ICON_SIZE*scale, ICON_SIZE*scale, ICON_SIZE*scale, team, qfalse );
 }
 #endif // MISSIONPACK
 
@@ -524,6 +545,9 @@ static void CG_DrawStatusBar( void ) {
 	vec4_t		hcolor;
 	vec3_t		angles;
 	vec3_t		origin;
+	float		hudScale;
+	float		iconSize;
+	float		fieldY;
 
 	static float colors[4][4] = { 
 //		{ 0.2, 1.0, 0.2, 1.0 } , { 1.0, 0.2, 0.2, 1.0 }, {0.5, 0.5, 0.5, 1} };
@@ -536,8 +560,12 @@ static void CG_DrawStatusBar( void ) {
 		return;
 	}
 
+	hudScale = CG_NewHudScale();
+	iconSize = ICON_SIZE * hudScale;
+	fieldY = 480 - iconSize;
+
 	// draw the team background
-	CG_DrawTeamBackground( 0, 420, 640, 60, 0.33f, cg.snap->ps.persistant[PERS_TEAM] );
+	CG_DrawTeamBackground( 0, 480 - 60*hudScale, 640, 60*hudScale, 0.33f, cg.snap->ps.persistant[PERS_TEAM] );
 
 	cent = &cg_entities[cg.snap->ps.clientNum];
 	ps = &cg.snap->ps;
@@ -550,18 +578,18 @@ static void CG_DrawStatusBar( void ) {
 		origin[1] = 0;
 		origin[2] = 0;
 		angles[YAW] = 90 + 20 * sin( cg.time / 1000.0 );
-		CG_Draw3DModel( CHAR_WIDTH*3 + TEXT_ICON_SPACE, 432, ICON_SIZE, ICON_SIZE,
+		CG_Draw3DModel( (CHAR_WIDTH*3 + TEXT_ICON_SPACE)*hudScale, fieldY, iconSize, iconSize,
 					   cg_weapons[ cent->currentState.weapon ].ammoModel, 0, origin, angles );
 	}
 
-	CG_DrawStatusBarHead( 185 + CHAR_WIDTH*3 + TEXT_ICON_SPACE );
+	CG_DrawStatusBarHead( (185 + CHAR_WIDTH*3 + TEXT_ICON_SPACE)*hudScale, hudScale );
 
 	if( cg.predictedPlayerState.powerups[PW_REDFLAG] ) {
-		CG_DrawStatusBarFlag( 185 + CHAR_WIDTH*3 + TEXT_ICON_SPACE + ICON_SIZE, TEAM_RED );
+		CG_DrawStatusBarFlag( (185 + CHAR_WIDTH*3 + TEXT_ICON_SPACE)*hudScale + iconSize, TEAM_RED, hudScale );
 	} else if( cg.predictedPlayerState.powerups[PW_BLUEFLAG] ) {
-		CG_DrawStatusBarFlag( 185 + CHAR_WIDTH*3 + TEXT_ICON_SPACE + ICON_SIZE, TEAM_BLUE );
+		CG_DrawStatusBarFlag( (185 + CHAR_WIDTH*3 + TEXT_ICON_SPACE)*hudScale + iconSize, TEAM_BLUE, hudScale );
 	} else if( cg.predictedPlayerState.powerups[PW_NEUTRALFLAG] ) {
-		CG_DrawStatusBarFlag( 185 + CHAR_WIDTH*3 + TEXT_ICON_SPACE + ICON_SIZE, TEAM_FREE );
+		CG_DrawStatusBarFlag( (185 + CHAR_WIDTH*3 + TEXT_ICON_SPACE)*hudScale + iconSize, TEAM_FREE, hudScale );
 	}
 
 	if ( ps->stats[ STAT_ARMOR ] ) {
@@ -569,7 +597,7 @@ static void CG_DrawStatusBar( void ) {
 		origin[1] = 0;
 		origin[2] = -10;
 		angles[YAW] = ( cg.time & 2047 ) * 360 / 2048.0;
-		CG_Draw3DModel( 370 + CHAR_WIDTH*3 + TEXT_ICON_SPACE, 432, ICON_SIZE, ICON_SIZE,
+		CG_Draw3DModel( (370 + CHAR_WIDTH*3 + TEXT_ICON_SPACE)*hudScale, fieldY, iconSize, iconSize,
 					   cgs.media.armorModel, 0, origin, angles );
 	}
 	//
@@ -591,7 +619,7 @@ static void CG_DrawStatusBar( void ) {
 			}
 			trap_R_SetColor( colors[color] );
 			
-			CG_DrawField (0, 432, 3, value);
+			CG_DrawField (0, fieldY, 3, value, hudScale);
 			trap_R_SetColor( NULL );
 
 			// if we didn't draw a 3D icon, draw a 2D icon for ammo
@@ -600,7 +628,7 @@ static void CG_DrawStatusBar( void ) {
 
 				icon = cg_weapons[ cg.predictedPlayerState.weapon ].ammoIcon;
 				if ( icon ) {
-					CG_DrawPic( CHAR_WIDTH*3 + TEXT_ICON_SPACE, 432, ICON_SIZE, ICON_SIZE, icon );
+					CG_DrawPic( (CHAR_WIDTH*3 + TEXT_ICON_SPACE)*hudScale, fieldY, iconSize, iconSize, icon );
 				}
 			}
 		}
@@ -622,7 +650,7 @@ static void CG_DrawStatusBar( void ) {
 	}
 
 	// stretch the health up when taking damage
-	CG_DrawField ( 185, 432, 3, value);
+	CG_DrawField ( 185*hudScale, fieldY, 3, value, hudScale);
 	CG_ColorForHealth( hcolor );
 	trap_R_SetColor( hcolor );
 
@@ -633,11 +661,11 @@ static void CG_DrawStatusBar( void ) {
 	value = ps->stats[STAT_ARMOR];
 	if (value > 0 ) {
 		trap_R_SetColor( colors[0] );
-		CG_DrawField (370, 432, 3, value);
+		CG_DrawField (370*hudScale, fieldY, 3, value, hudScale);
 		trap_R_SetColor( NULL );
 		// if we didn't draw a 3D icon, draw a 2D icon for armor
 		if ( !cg_draw3dIcons.integer && cg_drawIcons.integer ) {
-			CG_DrawPic( 370 + CHAR_WIDTH*3 + TEXT_ICON_SPACE, 432, ICON_SIZE, ICON_SIZE, cgs.media.armorIcon );
+			CG_DrawPic( (370 + CHAR_WIDTH*3 + TEXT_ICON_SPACE)*hudScale, fieldY, iconSize, iconSize, cgs.media.armorIcon );
 		}
 
 	}
@@ -1236,7 +1264,7 @@ static float CG_DrawPowerups( float y ) {
 		  y -= ICON_SIZE;
 
 		  trap_R_SetColor( colors[color] );
-		  CG_DrawField( x, y, 2, sortedTime[ i ] / 1000 );
+		  CG_DrawField( x, y, 2, sortedTime[ i ] / 1000, 1.0f );
 
 		  t = ps->powerups[ sorted[i] ];
 		  if ( t - cg.time >= POWERUP_BLINKS * POWERUP_BLINK_TIME ) {
