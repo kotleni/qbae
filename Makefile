@@ -469,7 +469,8 @@ ifdef MINGW
     else
       CLIENT_LDFLAGS += -L$(MOUNT_DIR)/libcurl/windows/mingw/lib64
     endif
-    CLIENT_LDFLAGS += -lcurl -lz -lcrypt32
+    # link zlib statically: the shared zlib1.dll is not shipped with the game
+    CLIENT_LDFLAGS += -lcurl -Wl,-Bstatic -lz -Wl,-Bdynamic -lcrypt32
   endif
 
   ifeq ($(USE_OGG_VORBIS),1)

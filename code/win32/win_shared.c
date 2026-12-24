@@ -32,6 +32,47 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include <intrin.h>
 
 /*
+ * MinGW/UCRT compatibility for the bundled libcurl.
+ *
+ * code/libcurl/windows/mingw/libcurl.a was built against a pre-UCRT CRT
+ * and refers to _sys_errlist/_sys_nerr as DLL data (via __imp_ pointers).
+ * UCRT removed those variables (current mingw-w64 headers expose them
+ * only as __sys_errlist()/__sys_nerr() accessors), so provide the storage
+ * here. sys_errlist was declared as an array in the old headers, hence
+ * __imp__sys_errlist points directly at the first table entry. The table
+ * is populated from strerror() before main() runs.
+ */
+#if defined(__MINGW32__) && defined(USE_CURL)
+#define Q3E_MAX_ERRNO 256
+#ifdef _WIN64
+#define Q3E_IMP_SYS_ERRLIST "__imp__sys_errlist"
+#define Q3E_IMP_SYS_NERR "__imp__sys_nerr"
+#else
+#define Q3E_IMP_SYS_ERRLIST "__imp___sys_errlist"
+#define Q3E_IMP_SYS_NERR "__imp___sys_nerr"
+#endif
+static char *sys_errlist_table[Q3E_MAX_ERRNO];
+static int sys_nerr_value = Q3E_MAX_ERRNO;
+char **sys_errlist_imp asm(Q3E_IMP_SYS_ERRLIST) __attribute__((__used__, __visibility__("default"))) = sys_errlist_table;
+int *sys_nerr_imp asm(Q3E_IMP_SYS_NERR) __attribute__((__used__, __visibility__("default"))) = &sys_nerr_value;
+__attribute__((__constructor__)) static void Sys_InitErrlist( void )
+{
+	int i;
+
+	for ( i = 0; i < Q3E_MAX_ERRNO; i++ ) {
+		const char *s = strerror( i );
+		size_t len = strlen( s ) + 1;
+		char *copy = malloc( len );
+
+		if ( copy != NULL ) {
+			memcpy( copy, s, len );
+		}
+		sys_errlist_table[i] = ( copy != NULL ) ? copy : "";
+	}
+}
+#endif
+
+/*
 ================
 Sys_Milliseconds
 ================
