@@ -551,6 +551,9 @@ typedef struct {
 	qhandle_t			charsetProp;
 	qhandle_t			charsetPropGlow;
 	qhandle_t			charsetPropB;
+	fontInfo_t			font;
+	float				fontScale;
+	qboolean			useFont;
 	qhandle_t			cursor;
 	qhandle_t			rb_on;
 	qhandle_t			rb_off;
@@ -649,6 +652,7 @@ int				trap_FS_Seek( fileHandle_t f, long offset, int origin ); // fsOrigin_t
 qhandle_t		trap_R_RegisterModel( const char *name );
 qhandle_t		trap_R_RegisterSkin( const char *name );
 qhandle_t		trap_R_RegisterShaderNoMip( const char *name );
+void			trap_R_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font );
 void			trap_R_ClearScene( void );
 void			trap_R_AddRefEntityToScene( const refEntity_t *re );
 void			trap_R_AddPolyToScene( qhandle_t hShader , int numVerts, const polyVert_t *verts );

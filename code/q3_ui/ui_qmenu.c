@@ -1748,6 +1748,28 @@ void Menu_Cache( void )
 	uis.charsetProp		= trap_R_RegisterShaderNoMip( "menu/art/font1_prop.tga" );
 	uis.charsetPropGlow	= trap_R_RegisterShaderNoMip( "menu/art/font1_prop_glo.tga" );
 	uis.charsetPropB	= trap_R_RegisterShaderNoMip( "menu/art/font2_prop.tga" );
+
+	// true-type font (stb_truetype backend in renderercommon/tr_font.c);
+	// falls back to the bitmap atlases above if the font cannot be loaded.
+	// Rasterize at display-matched resolution (48pt per unit of UI scale,
+	// capped) so glyphs are not upscaled from a small atlas at runtime.
+	{
+		float uiScale = ( uis.xscale > uis.yscale ) ? uis.xscale : uis.yscale;
+		int fontPointSize = (int)( 48.0f * uiScale + 0.5f );
+
+		if ( fontPointSize < 48 ) {
+			fontPointSize = 48;
+		} else if ( fontPointSize > 256 ) {
+			fontPointSize = 256;
+		}
+		trap_R_RegisterFont( "res/SigmarOne-Regular.ttf", fontPointSize, &uis.font );
+	}
+	if ( uis.font.glyphs['A'].glyph && uis.font.glyphs['A'].imageHeight > 0 ) {
+		uis.useFont = qtrue;
+		uis.fontScale = (float)PROP_HEIGHT / ( (float)uis.font.glyphs['A'].imageHeight * uis.font.glyphScale );
+	} else {
+		uis.useFont = qfalse;
+	}
 	uis.cursor          = trap_R_RegisterShaderNoMip( "menu/art/3_cursor2" );
 	uis.rb_on           = trap_R_RegisterShaderNoMip( "menu/art/switch_on" );
 	uis.rb_off          = trap_R_RegisterShaderNoMip( "menu/art/switch_off" );

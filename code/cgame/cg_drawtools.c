@@ -119,6 +119,81 @@ CG_DrawChar
 Coordinates and size in 640*480 virtual screen size
 ===============
 */
+/*
+================
+CG_LoadHudFont
+
+Load the TTF HUD font (stb_truetype backend in renderercommon/tr_font.c),
+rasterized at display-matched resolution. Falls back to the bitmap
+charset atlas if the font cannot be loaded.
+================
+*/
+fontInfo_t cg_hudFont;
+qboolean cg_hudFontLoaded = qfalse;
+float cg_hudFontScale = 1.0f;
+static qboolean cg_hudFontTried = qfalse;
+
+void CG_LoadHudFont( void ) {
+	float uiScale;
+	int fontPointSize;
+
+	if ( cg_hudFontTried ) {
+		return;
+	}
+	cg_hudFontTried = qtrue;
+
+	uiScale = ( cgs.glconfig.vidWidth / 640.0f > cgs.glconfig.vidHeight / 480.0f )
+		? cgs.glconfig.vidWidth / 640.0f : cgs.glconfig.vidHeight / 480.0f;
+	fontPointSize = (int)( 48.0f * uiScale + 0.5f );
+	if ( fontPointSize < 48 ) {
+		fontPointSize = 48;
+	} else if ( fontPointSize > 256 ) {
+		fontPointSize = 256;
+	}
+
+	trap_R_RegisterFont( "res/SigmarOne-Regular.ttf", fontPointSize, &cg_hudFont );
+	if ( cg_hudFont.glyphs['A'].glyph && cg_hudFont.glyphs['A'].imageHeight > 0 ) {
+		cg_hudFontLoaded = qtrue;
+		cg_hudFontScale = (float)PROP_HEIGHT / ( (float)cg_hudFont.glyphs['A'].imageHeight * cg_hudFont.glyphScale );
+	}
+}
+
+/*
+================
+CG_TextWidth
+
+Font-aware string width in virtual pixels for the given cell size;
+matches the advance used by CG_DrawStringExt/CG_DrawField when the
+TTF HUD font is active, falls back to monospace estimation otherwise.
+================
+*/
+int CG_TextWidth( const char *str, int charWidth, int charHeight ) {
+	float useScale;
+	float width = 0;
+	const char *s = str;
+
+	CG_LoadHudFont();
+	if ( !cg_hudFontLoaded ) {
+		return CG_DrawStrlen( str ) * charWidth;
+	}
+
+	useScale = ( (float)charHeight / (float)PROP_HEIGHT ) * cg_hudFontScale * cg_hudFont.glyphScale;
+	while ( *s ) {
+		glyphInfo_t *glyph;
+		float glyphW;
+
+		if ( Q_IsColorString( s ) ) {
+			s += 2;
+			continue;
+		}
+		glyph = &cg_hudFont.glyphs[(unsigned char)*s & 255];
+		glyphW = glyph->imageWidth * useScale;
+		width += ( glyphW > charWidth ) ? glyphW : charWidth;
+		s++;
+	}
+	return (int)( width + 0.5f );
+}
+
 void CG_DrawChar( int x, int y, int width, int height, int ch ) {
 	int row, col;
 	float frow, fcol;
@@ -128,6 +203,29 @@ void CG_DrawChar( int x, int y, int width, int height, int ch ) {
 	ch &= 255;
 
 	if ( ch == ' ' ) {
+		return;
+	}
+
+	CG_LoadHudFont();
+	if ( cg_hudFontLoaded ) {
+		glyphInfo_t *glyph = &cg_hudFont.glyphs[ch];
+		float useScale = ( (float)height / (float)PROP_HEIGHT ) * cg_hudFontScale * cg_hudFont.glyphScale;
+		float qw, qh;
+		float ax, ay;
+
+		if ( !glyph->imageWidth ) {
+			return;
+		}
+		// uniform scale so the glyph advance fits the cell width
+		if ( glyph->xSkip > 0 && glyph->xSkip*useScale > (float)width ) {
+			useScale = (float)width / (float)glyph->xSkip;
+		}
+		qw = glyph->imageWidth*useScale;
+		qh = glyph->imageHeight*useScale;
+		ax = x + ( width - qw ) * 0.5f;
+		ay = y + height - glyph->top*useScale;
+		CG_AdjustFrom640( &ax, &ay, &qw, &qh );
+		trap_R_DrawStretchPic( ax, ay, qw, qh, glyph->s, glyph->t, glyph->s2, glyph->t2, glyph->glyph );
 		return;
 	}
 
@@ -165,8 +263,10 @@ void CG_DrawStringExt( int x, int y, const char *string, const float *setColor,
 		qboolean forceColor, qboolean shadow, int charWidth, int charHeight, int maxChars ) {
 	vec4_t		color;
 	const char	*s;
-	int			xx;
+	float		xx;
 	int			cnt;
+
+	CG_LoadHudFont();
 
 	if (maxChars <= 0)
 		maxChars = 32767; // do them all!
@@ -184,9 +284,23 @@ void CG_DrawStringExt( int x, int y, const char *string, const float *setColor,
 				s += 2;
 				continue;
 			}
-			CG_DrawChar( xx + 2, y + 2, charWidth, charHeight, *s );
+			if ( cg_hudFontLoaded ) {
+				glyphInfo_t *glyph = &cg_hudFont.glyphs[(unsigned char)*s & 255];
+				float useScale = ( (float)charHeight / (float)PROP_HEIGHT ) * cg_hudFontScale * cg_hudFont.glyphScale;
+				float qw = glyph->imageWidth*useScale;
+				float qh = glyph->imageHeight*useScale;
+				float ax = xx + 2, ay = y + 2 + charHeight - glyph->top*useScale;
+
+				if ( glyph->imageWidth ) {
+					CG_AdjustFrom640( &ax, &ay, &qw, &qh );
+					trap_R_DrawStretchPic( ax, ay, qw, qh, glyph->s, glyph->t, glyph->s2, glyph->t2, glyph->glyph );
+				}
+				xx += ( qw > (float)charWidth ) ? qw : charWidth;
+			} else {
+				CG_DrawChar( (int)(xx + 2), y + 2, charWidth, charHeight, *s );
+				xx += charWidth;
+			}
 			cnt++;
-			xx += charWidth;
 			s++;
 		}
 	}
@@ -206,8 +320,22 @@ void CG_DrawStringExt( int x, int y, const char *string, const float *setColor,
 			s += 2;
 			continue;
 		}
-		CG_DrawChar( xx, y, charWidth, charHeight, *s );
-		xx += charWidth;
+		if ( cg_hudFontLoaded ) {
+			glyphInfo_t *glyph = &cg_hudFont.glyphs[(unsigned char)*s & 255];
+			float useScale = ( (float)charHeight / (float)PROP_HEIGHT ) * cg_hudFontScale * cg_hudFont.glyphScale;
+			float qw = glyph->imageWidth*useScale;
+			float qh = glyph->imageHeight*useScale;
+			float ax = xx, ay = y + charHeight - glyph->top*useScale;
+
+			if ( glyph->imageWidth ) {
+				CG_AdjustFrom640( &ax, &ay, &qw, &qh );
+				trap_R_DrawStretchPic( ax, ay, qw, qh, glyph->s, glyph->t, glyph->s2, glyph->t2, glyph->glyph );
+			}
+			xx += ( qw > (float)charWidth ) ? qw : charWidth;
+		} else {
+			CG_DrawChar( (int)xx, y, charWidth, charHeight, *s );
+			xx += charWidth;
+		}
 		cnt++;
 		s++;
 	}

@@ -1248,6 +1248,11 @@ void CG_DrawString( float x, float y, const char *string,
 
 void CG_DrawStringExt( int x, int y, const char *string, const float *setColor, 
 		qboolean forceColor, qboolean shadow, int charWidth, int charHeight, int maxChars );
+extern fontInfo_t cg_hudFont;
+extern qboolean cg_hudFontLoaded;
+extern float cg_hudFontScale;
+void CG_LoadHudFont( void );
+int CG_TextWidth( const char *str, int charWidth, int charHeight );
 void CG_DrawBigString( int x, int y, const char *s, float alpha );
 void CG_DrawBigStringColor( int x, int y, const char *s, vec4_t color );
 void CG_DrawSmallString( int x, int y, const char *s, float alpha );

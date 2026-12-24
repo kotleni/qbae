@@ -236,6 +236,8 @@ static void CG_DrawField (int x, int y, int width, int value, float scale) {
 		break;
 	}
 
+	CG_LoadHudFont();
+
 	Com_sprintf (num, sizeof(num), "%i", value);
 	l = strlen(num);
 	if (l > width)
@@ -250,7 +252,33 @@ static void CG_DrawField (int x, int y, int width, int value, float scale) {
 		else
 			frame = *ptr -'0';
 
-		CG_DrawPic( x,y, CHAR_WIDTH*scale, CHAR_HEIGHT*scale, cgs.media.numberShaders[frame] );
+		if ( cg_hudFontLoaded ) {
+			glyphInfo_t *glyph = &cg_hudFont.glyphs[(unsigned char)*ptr];
+			float useScale = ( (float)CHAR_HEIGHT / (float)PROP_HEIGHT ) * cg_hudFontScale * cg_hudFont.glyphScale * scale;
+			float qw, qh, qx, qy;
+			int maxAdv = 0, di;
+
+			// uniform scale so the widest digit advance fits the cell:
+			// no horizontal squish, digits keep a consistent height
+			for ( di = '0'; di <= '9'; di++ ) {
+				if ( cg_hudFont.glyphs[di].xSkip > maxAdv ) {
+					maxAdv = cg_hudFont.glyphs[di].xSkip;
+				}
+			}
+			if ( maxAdv > 0 && (float)maxAdv * useScale > CHAR_WIDTH*scale ) {
+				useScale = ( CHAR_WIDTH*scale ) / (float)maxAdv;
+			}
+			qw = glyph->imageWidth*useScale;
+			qh = glyph->imageHeight*useScale;
+			qx = x + ( CHAR_WIDTH*scale - qw ) * 0.5f;
+			qy = y + CHAR_HEIGHT*scale - glyph->top*useScale;
+			if ( glyph->imageWidth ) {
+				CG_AdjustFrom640( &qx, &qy, &qw, &qh );
+				trap_R_DrawStretchPic( qx, qy, qw, qh, glyph->s, glyph->t, glyph->s2, glyph->t2, glyph->glyph );
+			}
+		} else {
+			CG_DrawPic( x,y, CHAR_WIDTH*scale, CHAR_HEIGHT*scale, cgs.media.numberShaders[frame] );
+		}
 		x += CHAR_WIDTH*scale;
 		ptr++;
 		l--;
@@ -744,7 +772,7 @@ static float CG_DrawSnapshot( float y ) {
 
 	s = va( "time:%i snap:%i cmd:%i", cg.snap->serverTime, 
 		cg.latestSnapshotNum, cgs.serverCommandSequence );
-	w = CG_DrawStrlen( s ) * BIGCHAR_WIDTH;
+	w = CG_TextWidth( s, BIGCHAR_WIDTH, BIGCHAR_HEIGHT );
 
 	CG_DrawBigString( 635 - w, y + 2, s, 1.0F);
 
@@ -787,7 +815,7 @@ static float CG_DrawFPS( float y ) {
 		fps = 1000 * FPS_FRAMES / total;
 
 		s = va( "%ifps", fps );
-		w = CG_DrawStrlen( s ) * BIGCHAR_WIDTH;
+		w = CG_TextWidth( s, BIGCHAR_WIDTH, BIGCHAR_HEIGHT );
 
 		CG_DrawBigString( 635 - w, y + 2, s, 1.0F);
 	}
@@ -815,7 +843,7 @@ static float CG_DrawTimer( float y ) {
 	seconds -= tens * 10;
 
 	s = va( "%i:%i%i", mins, tens, seconds );
-	w = CG_DrawStrlen( s ) * BIGCHAR_WIDTH;
+	w = CG_TextWidth( s, BIGCHAR_WIDTH, BIGCHAR_HEIGHT );
 
 	CG_DrawBigString( 635 - w, y + 2, s, 1.0F);
 
@@ -1067,7 +1095,7 @@ static float CG_DrawScores( float y ) {
 		color[2] = 1.0f;
 		color[3] = 0.33f;
 		s = va( "%2i", s2 );
-		w = CG_DrawStrlen( s ) * BIGCHAR_WIDTH + 8;
+		w = CG_TextWidth( s, BIGCHAR_WIDTH, BIGCHAR_HEIGHT ) + 8;
 		x -= w;
 		CG_FillRect( x, y-4,  w, BIGCHAR_HEIGHT+8, color );
 		if ( cg.snap->ps.persistant[PERS_TEAM] == TEAM_BLUE ) {
@@ -1091,7 +1119,7 @@ static float CG_DrawScores( float y ) {
 		color[2] = 0.0f;
 		color[3] = 0.33f;
 		s = va( "%2i", s1 );
-		w = CG_DrawStrlen( s ) * BIGCHAR_WIDTH + 8;
+		w = CG_TextWidth( s, BIGCHAR_WIDTH, BIGCHAR_HEIGHT ) + 8;
 		x -= w;
 		CG_FillRect( x, y-4,  w, BIGCHAR_HEIGHT+8, color );
 		if ( cg.snap->ps.persistant[PERS_TEAM] == TEAM_RED ) {
@@ -1118,7 +1146,7 @@ static float CG_DrawScores( float y ) {
 		}
 		if ( v ) {
 			s = va( "%2i", v );
-			w = CG_DrawStrlen( s ) * BIGCHAR_WIDTH + 8;
+			w = CG_TextWidth( s, BIGCHAR_WIDTH, BIGCHAR_HEIGHT ) + 8;
 			x -= w;
 			CG_DrawBigString( x + 4, y, s, 1.0F);
 		}
@@ -1136,7 +1164,7 @@ static float CG_DrawScores( float y ) {
 		}
 		if ( s2 != SCORE_NOT_PRESENT ) {
 			s = va( "%2i", s2 );
-			w = CG_DrawStrlen( s ) * BIGCHAR_WIDTH + 8;
+			w = CG_TextWidth( s, BIGCHAR_WIDTH, BIGCHAR_HEIGHT ) + 8;
 			x -= w;
 			if ( !spectator && score == s2 && score != s1 ) {
 				color[0] = 1.0f;
@@ -1158,7 +1186,7 @@ static float CG_DrawScores( float y ) {
 		// first place
 		if ( s1 != SCORE_NOT_PRESENT ) {
 			s = va( "%2i", s1 );
-			w = CG_DrawStrlen( s ) * BIGCHAR_WIDTH + 8;
+			w = CG_TextWidth( s, BIGCHAR_WIDTH, BIGCHAR_HEIGHT ) + 8;
 			x -= w;
 			if ( !spectator && score == s1 ) {
 				color[0] = 0.0f;
@@ -1179,7 +1207,7 @@ static float CG_DrawScores( float y ) {
 
 		if ( cgs.fraglimit ) {
 			s = va( "%2i", cgs.fraglimit );
-			w = CG_DrawStrlen( s ) * BIGCHAR_WIDTH + 8;
+			w = CG_TextWidth( s, BIGCHAR_WIDTH, BIGCHAR_HEIGHT ) + 8;
 			x -= w;
 			CG_DrawBigString( x + 4, y, s, 1.0F);
 		}
@@ -1528,7 +1556,7 @@ static void CG_DrawReward( void ) {
 		x = 320 - ICON_SIZE/2;
 		CG_DrawPic( x, y, ICON_SIZE-4, ICON_SIZE-4, cg.rewardShader[0] );
 		Com_sprintf(buf, sizeof(buf), "%d", cg.rewardCount[0]);
-		x = ( SCREEN_WIDTH - SMALLCHAR_WIDTH * CG_DrawStrlen( buf ) ) / 2;
+		x = ( SCREEN_WIDTH - CG_TextWidth( buf, SMALLCHAR_WIDTH, SMALLCHAR_HEIGHT ) ) / 2;
 		CG_DrawStringExt( x, y+ICON_SIZE, buf, color, qfalse, qtrue,
 								SMALLCHAR_WIDTH, SMALLCHAR_HEIGHT, 0 );
 	}
@@ -1631,7 +1659,7 @@ static void CG_DrawDisconnect( void ) {
 
 	// also add text in center of screen
 	s = "Connection Interrupted";
-	w = CG_DrawStrlen( s ) * BIGCHAR_WIDTH;
+	w = CG_TextWidth( s, BIGCHAR_WIDTH, BIGCHAR_HEIGHT );
 	CG_DrawBigString( 320 - w/2, 100, s, 1.0F);
 
 	// blink the icon
@@ -1852,7 +1880,7 @@ static void CG_DrawCenterString( void ) {
 		CG_Text_Paint(x, y + h, 0.5, color, linebuffer, 0, 0, ITEM_TEXTSTYLE_SHADOWEDMORE);
 		y += h + 6;
 #else
-		w = cg.centerPrintCharWidth * CG_DrawStrlen( linebuffer );
+		w = CG_TextWidth( linebuffer, cg.centerPrintCharWidth, (int)( cg.centerPrintCharWidth * 1.5 ) );
 
 		x = ( SCREEN_WIDTH - w ) / 2;
 
@@ -2095,7 +2123,7 @@ static void CG_DrawCrosshairNames( void ) {
 	w = CG_Text_Width(name, 0.3f, 0);
 	CG_Text_Paint( 320 - w / 2, 190, 0.3f, color, name, 0, 0, ITEM_TEXTSTYLE_SHADOWED);
 #else
-	w = CG_DrawStrlen( name ) * BIGCHAR_WIDTH;
+	w = CG_TextWidth( name, BIGCHAR_WIDTH, BIGCHAR_HEIGHT );
 	CG_DrawBigString( 320 - w / 2, 170, name, color[3] * 0.5f );
 #endif
 	trap_R_SetColor( NULL );
@@ -2297,7 +2325,7 @@ static qboolean CG_DrawFollow( void ) {
 
 	name = cgs.clientinfo[ cg.snap->ps.clientNum ].name;
 
-	x = 0.5 * ( 640 - GIANT_WIDTH * CG_DrawStrlen( name ) );
+	x = 0.5 * ( 640 - CG_TextWidth( name, GIANT_WIDTH, GIANT_HEIGHT ) );
 
 	CG_DrawStringExt( x, 40, name, color, qtrue, qtrue, GIANT_WIDTH, GIANT_HEIGHT, 0 );
 
@@ -2328,7 +2356,7 @@ static void CG_DrawAmmoWarning( void ) {
 	} else {
 		s = "LOW AMMO WARNING";
 	}
-	w = CG_DrawStrlen( s ) * BIGCHAR_WIDTH;
+	w = CG_TextWidth( s, BIGCHAR_WIDTH, BIGCHAR_HEIGHT );
 	CG_DrawBigString(320 - w / 2, 64, s, 1.0F);
 }
 
@@ -2362,7 +2390,7 @@ static void CG_DrawProxWarning( void ) {
     Com_sprintf(s, sizeof(s), "YOU HAVE BEEN MINED");
   }
 
-	w = CG_DrawStrlen( s ) * BIGCHAR_WIDTH;
+	w = CG_TextWidth( s, BIGCHAR_WIDTH, BIGCHAR_HEIGHT );
 	CG_DrawBigStringColor( 320 - w / 2, 64 + BIGCHAR_HEIGHT, s, g_color_table[ColorIndex(COLOR_RED)] );
 }
 #endif
@@ -2392,7 +2420,7 @@ static void CG_DrawWarmup( void ) {
 
 	if ( sec < 0 ) {
 		s = "Waiting for players";		
-		w = CG_DrawStrlen( s ) * BIGCHAR_WIDTH;
+		w = CG_TextWidth( s, BIGCHAR_WIDTH, BIGCHAR_HEIGHT );
 		CG_DrawBigString(320 - w / 2, 24, s, 1.0F);
 		cg.warmupCount = 0;
 		return;

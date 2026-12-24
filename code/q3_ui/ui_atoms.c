@@ -354,6 +354,25 @@ static void UI_DrawBannerString2( int x, int y, const char* str, vec4_t color )
 	ax = x * uis.xscale + uis.bias;
 	ay = y * uis.yscale;
 
+	if ( uis.useFont ) {
+		float useScale = uis.font.glyphScale * uis.fontScale * ( (float)PROPB_HEIGHT / (float)PROP_HEIGHT );
+		const char *fs = str;
+
+		while ( *fs ) {
+			glyphInfo_t *glyph = &uis.font.glyphs[(unsigned char)*fs & 255];
+
+			if ( glyph->imageWidth ) {
+				trap_R_DrawStretchPic( ax, ay + PROPB_HEIGHT*uis.yscale - glyph->top*useScale*uis.yscale,
+					glyph->imageWidth*useScale*uis.xscale, glyph->imageHeight*useScale*uis.yscale,
+					glyph->s, glyph->t, glyph->s2, glyph->t2, glyph->glyph );
+			}
+			ax += ( glyph->xSkip*useScale + PROPB_GAP_WIDTH ) * uis.xscale;
+			fs++;
+		}
+		trap_R_SetColor( NULL );
+		return;
+	}
+
 	s = str;
 	while ( *s )
 	{
@@ -387,15 +406,26 @@ void UI_DrawBannerString( int x, int y, const char* str, int style, vec4_t color
 	// find the width of the drawn text
 	s = str;
 	width = 0;
-	while ( *s ) {
-		ch = *s;
-		if ( ch == ' ' ) {
-			width += PROPB_SPACE_WIDTH;
+	if ( uis.useFont ) {
+		float useScale = uis.font.glyphScale * uis.fontScale * ( (float)PROPB_HEIGHT / (float)PROP_HEIGHT );
+
+		while ( *s ) {
+			glyphInfo_t *glyph = &uis.font.glyphs[(unsigned char)*s & 255];
+
+			width += glyph->xSkip * useScale + PROPB_GAP_WIDTH;
+			s++;
 		}
-		else if ( ch >= 'A' && ch <= 'Z' ) {
-			width += propMapB[ch - 'A'][2] + PROPB_GAP_WIDTH;
+	} else {
+		while ( *s ) {
+			ch = *s;
+			if ( ch == ' ' ) {
+				width += PROPB_SPACE_WIDTH;
+			}
+			else if ( ch >= 'A' && ch <= 'Z' ) {
+				width += propMapB[ch - 'A'][2] + PROPB_GAP_WIDTH;
+			}
+			s++;
 		}
-		s++;
 	}
 	width -= PROPB_GAP_WIDTH;
 
@@ -428,6 +458,25 @@ int UI_ProportionalStringWidth( const char* str ) {
 	int				ch;
 	int				charWidth;
 	int				width;
+
+	if ( uis.useFont ) {
+		const char *fs = str;
+		float fwidth = 0;
+
+		while ( *fs ) {
+			glyphInfo_t *glyph;
+
+			if ( Q_IsColorString( fs ) ) {
+				fs += 2;
+				continue;
+			}
+			glyph = &uis.font.glyphs[(unsigned char)*fs & 255];
+			fwidth += glyph->xSkip * uis.font.glyphScale * uis.fontScale;
+			fwidth += PROP_GAP_WIDTH;
+			fs++;
+		}
+		return (int)( fwidth - PROP_GAP_WIDTH );
+	}
 
 	s = str;
 	width = 0;
@@ -463,6 +512,30 @@ static void UI_DrawProportionalString2( int x, int y, const char* str, vec4_t co
 	
 	ax = x * uis.xscale + uis.bias;
 	ay = y * uis.yscale;
+
+	if ( uis.useFont ) {
+		float useScale = sizeScale * uis.font.glyphScale * uis.fontScale;
+		const char *fs = str;
+
+		while ( *fs ) {
+			glyphInfo_t *glyph;
+
+			if ( Q_IsColorString( fs ) ) {
+				fs += 2;
+				continue;
+			}
+			glyph = &uis.font.glyphs[(unsigned char)*fs & 255];
+			if ( glyph->imageWidth ) {
+				trap_R_DrawStretchPic( ax, ay + PROP_HEIGHT*uis.yscale*sizeScale - glyph->top*useScale*uis.yscale,
+					glyph->imageWidth*useScale*uis.xscale, glyph->imageHeight*useScale*uis.yscale,
+					glyph->s, glyph->t, glyph->s2, glyph->t2, glyph->glyph );
+			}
+			ax += ( glyph->xSkip*useScale + PROP_GAP_WIDTH*sizeScale ) * uis.xscale;
+			fs++;
+		}
+		trap_R_SetColor( NULL );
+		return;
+	}
 
 	s = str;
 	while ( *s )
@@ -677,7 +750,23 @@ static void UI_DrawString2( int x, int y, const char* str, vec4_t color, int cha
 		}
 
 		ch = *s & 255;
-		if (ch != ' ')
+		if ( uis.useFont ) {
+			glyphInfo_t *glyph = &uis.font.glyphs[ch & 255];
+			float useScale = ( (float)charh / (float)PROP_HEIGHT ) * uis.fontScale * uis.font.glyphScale;
+			float glyphW = glyph->imageWidth*useScale*uis.xscale;
+
+			if ( ch != ' ' && glyph->imageWidth ) {
+				trap_R_DrawStretchPic( ax, ay + charh*uis.yscale - glyph->top*useScale*uis.yscale,
+					glyphW, glyph->imageHeight*useScale*uis.yscale,
+					glyph->s, glyph->t, glyph->s2, glyph->t2, glyph->glyph );
+			}
+			// proportional glyphs can be wider than the monospace cell:
+			// advance by the glyph width instead of squishing/overlapping
+			ax += ( glyphW > aw ) ? glyphW : aw;
+			s++;
+			continue;
+		}
+		else if (ch != ' ')
 		{
 			frow = (ch>>4)*0.0625;
 			fcol = (ch&15)*0.0625;
@@ -741,18 +830,40 @@ void UI_DrawString( int x, int y, const char* str, int style, vec4_t color )
 	else
 		drawcolor = color;
 
+	if ( uis.useFont ) {
+		// width must match the per-glyph advance used in UI_DrawString2
+		const char *fs = str;
+		float useScale = ( (float)charh / (float)PROP_HEIGHT ) * uis.fontScale * uis.font.glyphScale;
+		float fwidth = 0;
+
+		while ( *fs ) {
+			glyphInfo_t *glyph;
+			float glyphW;
+
+			if ( Q_IsColorString( fs ) ) {
+				fs += 2;
+				continue;
+			}
+			glyph = &uis.font.glyphs[(unsigned char)*fs & 255];
+			glyphW = glyph->imageWidth * useScale;
+			fwidth += ( glyphW > charw ) ? glyphW : charw;
+			fs++;
+		}
+		len = (int)fwidth;
+	} else {
+		len = strlen(str) * charw;
+	}
+
 	switch (style & UI_FORMATMASK)
 	{
 		case UI_CENTER:
 			// center justify at x
-			len = strlen(str);
-			x   = x - len*charw/2;
+			x   = x - len/2;
 			break;
 
 		case UI_RIGHT:
 			// right justify at x
-			len = strlen(str);
-			x   = x - len*charw;
+			x   = x - len;
 			break;
 
 		default:

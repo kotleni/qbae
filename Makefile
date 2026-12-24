@@ -357,6 +357,10 @@ ifeq ($(GENERATE_DEPENDENCIES),1)
   BASE_CFLAGS += -MMD
 endif
 
+# stb_truetype single-header TTF rasterizer for renderercommon/tr_font.c
+# (no external freetype dependency; see BUILD_FREETYPE alternative there)
+BASE_CFLAGS += -DBUILD_STBTT
+
 
 ARCHEXT=
 
@@ -660,6 +664,7 @@ endif
 TARGET_CGAME = baseq3/cgame$(MODARCH).$(SHLIBEXT)
 TARGET_GAME  = baseq3/qagame$(MODARCH).$(SHLIBEXT)
 TARGET_UI    = baseq3/ui$(MODARCH).$(SHLIBEXT)
+TARGET_FONT  = baseq3/res/SigmarOne-Regular.ttf
 
 CGAME_SRCS = \
   $(MOUNT_DIR)/cgame/cg_main.c $(MOUNT_DIR)/cgame/cg_syscalls.c \
@@ -736,6 +741,7 @@ ifneq ($(BUILD_CLIENT),0)
   TARGETS += $(B)/$(TARGET_CLIENT)
   TARGETS += $(B)/$(TARGET_CGAME)
   TARGETS += $(B)/$(TARGET_UI)
+  TARGETS += $(B)/$(TARGET_FONT)
   ifneq ($(USE_RENDERER_DLOPEN),0)
     ifeq ($(USE_OPENGL),1)
       TARGETS += $(B)/$(TARGET_REND1)
@@ -1377,6 +1383,11 @@ $(B)/$(TARGET_GAME): $(GAME_SRCS)
 $(B)/$(TARGET_UI): $(UI_SRCS)
 	$(echo_cmd) "LD $@"
 	$(Q)$(CC) $(filter-out -MMD,$(CFLAGS)) -DUI $(MODINCLUDES) $(SHLIBCFLAGS) -shared -o $@ $(UI_SRCS) -lm
+
+$(B)/$(TARGET_FONT): res/SigmarOne-Regular.ttf
+	$(echo_cmd) "CP $@"
+	@$(MKDIR) $(dir $@)
+	@cp $< $@
 
 # modular renderers
 
